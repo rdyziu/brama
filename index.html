@@ -14,38 +14,38 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            height: 100vh;
+            min-height: 100vh;
             margin: 0;
             padding: 20px;
             box-sizing: border-box;
         }
         #status-box {
             background: #1e1e1e;
-            padding: 20px 30px;
+            padding: 20px 25px;
             border-radius: 16px;
             text-align: center;
-            margin-bottom: 30px;
+            margin-bottom: 25px;
             width: 100%;
             max-width: 700px;
-            font-size: 24px;
-            border: 2px solid #333;
+            font-size: 22px;
+            border: 2px solid #444;
+            line-height: 1.4;
         }
         .buttons {
             display: flex;
-            gap: 25px;
+            gap: 20px;
             width: 100%;
             max-width: 700px;
         }
         button {
             flex: 1;
-            height: 160px;
-            font-size: 28px;
+            height: 150px;
+            font-size: 26px;
             font-weight: bold;
             border: none;
             border-radius: 20px;
             color: white;
             cursor: pointer;
-            transition: 0.2s;
         }
         #btn-open { background-color: #d32f2f; }
         #btn-close { background-color: #1976d2; }
@@ -54,86 +54,87 @@
             color: #777777 !important;
             cursor: not-allowed;
         }
-        button:active:not(:disabled) { transform: scale(0.96); }
-        #log { margin-top: 25px; color: #aaa; font-size: 18px; }
+        #log { margin-top: 20px; color: #bbb; font-size: 16px; text-align: center; }
     </style>
 </head>
 <body>
 
-    <div id="status-box">Sprawdzanie lokalizacji GPS pojazdu...</div>
+    <div id="status-box">Inicjalizacja...</div>
 
     <div class="buttons">
         <button id="btn-open" disabled onclick="wyslij('open')">OTWÓRZ BRAMĘ</button>
         <button id="btn-close" disabled onclick="wyslij('close')">ZAMKNIJ BRAMĘ</button>
     </div>
 
-    <div id="log">Oczekiwanie na sygnał...</div>
+    <div id="log">Łączenie z chmurą...</div>
 
     <script>
-        // Konfiguracja odczytywana z adresu URL po znaku #
-        // Format linku: https://twoja-strona/#TOKEN_FLESPI;SZEROKOSC_LAT;DLUGOSC_LON;ID_PLYTKI
-        const hash = window.location.hash.substring(1);
-        const parts = hash.split(';');
+        // Odczytuje parametry po # LUB po ? (odporne na ucinanie przez pocztę)
+        const rawParam = window.location.hash.substring(1) || window.location.search.substring(1);
+        const parts = decodeURIComponent(rawParam).split(';');
         
-        const TOKEN = parts[0] || "";
+        const TOKEN = (parts[0] || "").trim();
         const HOME_LAT = parseFloat(parts[1]) || 0;
         const HOME_LON = parseFloat(parts[2]) || 0;
-        const DEVICE_ID = parts[3] || "dom";
-        const MAX_DISTANCE_METERS = 150; // Promień odblokowania w metrach
+        const DEVICE_ID = (parts[3] || "dom").trim();
+        const MAX_DISTANCE_METERS = 150;
 
+        const statusBox = document.getElementById('status-box');
+        const logBox = document.getElementById('log');
         let client = null;
 
         if (!TOKEN || !HOME_LAT || !HOME_LON) {
-            document.getElementById('status-box').innerHTML = 
-                "⚠️ Brak konfiguracji w linku! Użyj formatu:<br><small>#TOKEN;LAT;LON;ID</small>";
+            statusBox.innerHTML = "⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu:<br>#TOKEN;LAT;LON;dom</small>";
+            logBox.innerText = "Odczytano parametr: '" + rawParam + "'";
         } else {
-            // Połączenie z brokerem flespi po szyfrowanym WebSocket
+            statusBox.innerText = "📡 Szukam sygnału GPS...";
+            
+            // Połączenie z flespi.io (wymaga przedrostka FlespiToken w MQTT.js)
+            const mqttUser = TOKEN.startsWith("FlespiToken ") ? TOKEN : "FlespiToken " + TOKEN;
             client = mqtt.connect('wss://mqtt.flespi.io:443', {
-                username: TOKEN,
+                username: mqttUser,
                 password: ''
             });
 
             client.on('connect', () => {
-                document.getElementById('log').innerText = "Połączono z chmurą MQTT ✓";
+                logBox.innerText = "🟢 Połączono z flespi.io (ID: " + DEVICE_ID + ")";
             });
 
-            // Ciągłe śledzenie GPS w przeglądarce Tesli
+            client.on('error', (err) => {
+                logBox.innerText = "🔴 Błąd MQTT: " + err.message;
+            });
+
             if ("geolocation" in navigator) {
                 navigator.geolocation.watchPosition(sprawdzPozycje, bladGps, {
-                    enableHighAccuracy: true,
-                    maximumAge: 3000,
-                    timeout: 10000
+                    enableHighAccuracy: false, // Szybsze łapanie pozycji przez Wi-Fi/LTE/GPS
+                    maximumAge: 5000,
+                    timeout: 15000
                 });
             } else {
-                document.getElementById('status-box').innerText = "Przeglądarka nie obsługuje GPS.";
+                statusBox.innerText = "❌ Przeglądarka nie obsługuje GPS.";
             }
         }
 
         function sprawdzPozycje(pos) {
-            const lat = pos.coords.latitude;
-            const lon = pos.coords.longitude;
-            const dist = obliczOdleglosc(lat, lon, HOME_LAT, HOME_LON);
-
-            const statusBox = document.getElementById('status-box');
-            const btnOpen = document.getElementById('btn-open');
-            const btnClose = document.getElementById('btn-close');
+            const dist = obliczOdleglosc(pos.coords.latitude, pos.coords.longitude, HOME_LAT, HOME_LON);
+            const acc = Math.round(pos.coords.accuracy);
 
             if (dist <= MAX_DISTANCE_METERS) {
-                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m) — Brama odblokowana`;
+                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m)<br><small>Dokładność GPS: ±${acc} m</small>`;
                 statusBox.style.borderColor = "#4caf50";
-                btnOpen.disabled = false;
-                btnClose.disabled = false;
+                document.getElementById('btn-open').disabled = false;
+                document.getElementById('btn-close').disabled = false;
             } else {
                 const km = (dist / 1000).toFixed(2);
-                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu`;
+                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu<br><small>Dokładność GPS: ±${acc} m</small>`;
                 statusBox.style.borderColor = "#d32f2f";
-                btnOpen.disabled = true;
-                btnClose.disabled = true;
+                document.getElementById('btn-open').disabled = true;
+                document.getElementById('btn-close').disabled = true;
             }
         }
 
         function bladGps(err) {
-            document.getElementById('status-box').innerText = "Błąd odczytu GPS (zezwól na lokalizację w przeglądarce)";
+            statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}<br><small>Sprawdź uprawnienia lokalizacji w przeglądarce</small>`;
         }
 
         function wyslij(akcja) {
@@ -142,28 +143,20 @@
                 return;
             }
             const topic = `KC868_A32/${DEVICE_ID}/SET`;
-            // Przekaźnik 32 = otwórz, Przekaźnik 31 = zamknij (dopasujesz pod swoje podłączenie)
-            const payload = akcja === 'open' 
-                ? '{"output32":{"value":true}}' 
-                : '{"output31":{"value":true}}';
-
+            const payload = akcja === 'open' ? '{"output32":{"value":true}}' : '{"output31":{"value":true}}';
             client.publish(topic, payload);
-            document.getElementById('log').innerText = `Wysłano komendę (${akcja.toUpperCase()}) o ${new Date().toLocaleTimeString()}`;
+            logBox.innerText = `✅ Wysłano: ${akcja.toUpperCase()} (${new Date().toLocaleTimeString()})`;
         }
 
-        // Wzór Haversine do liczenia dystansu w metrach
         function obliczOdleglosc(lat1, lon1, lat2, lon2) {
             const R = 6371e3;
             const φ1 = lat1 * Math.PI / 180;
             const φ2 = lat2 * Math.PI / 180;
             const Δφ = (lat2 - lat1) * Math.PI / 180;
             const Δλ = (lon2 - lon1) * Math.PI / 180;
-            const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
-                      Math.cos(φ1) * Math.cos(φ2) *
-                      Math.sin(Δλ/2) * Math.sin(Δλ/2);
+            const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ/2) * Math.sin(Δλ/2);
             return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
         }
-    </
-script>
+    </script>
 </body>
 </html>
