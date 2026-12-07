@@ -97,7 +97,9 @@
             }
 
             // 2. Połączenie WebSocket MQTT (brak blokady CORS)
-            const mqttUser = TOKEN.startsWith("FlespiToken ") ? TOKEN : "FlespiToken " + TOKEN;
+           // const mqttUser = TOKEN.startsWith("FlespiToken ") ? TOKEN : "FlespiToken " + TOKEN;
+            const mqttUser = TOKEN.replace("FlespiToken ", "").trim();
+
             client = mqtt.connect('wss://mqtt.flespi.io:443', {
                 username: mqttUser,
                 password: ''
