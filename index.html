@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tesla Brama Dom</title>
+    <script src="https://unpkg.com"></script>
     <style>
         body {
             background-color: #121212;
@@ -66,7 +67,7 @@
         <button id="btn-close" disabled onclick="wyslij('close')">ZAMKNIJ BRAMĘ</button>
     </div>
 
-    <div id="log">Gotowy do pracy</div>
+    <div id="log">Łączenie z chmurą MQTT...</div>
 
     <script>
         const rawParam = window.location.hash.substring(1) || window.location.search.substring(1);
@@ -80,31 +81,42 @@
 
         const statusBox = document.getElementById('status-box');
         const logBox = document.getElementById('log');
+        let client = null;
 
         if (!TOKEN || !HOME_LAT || !HOME_LON) {
             statusBox.innerHTML = "⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu:<br>#TOKEN;LAT;LON;dom</small>";
-            logBox.innerText = "Odczytano parametr: '" + rawParam + "'";
         } else {
+            // 1. GPS
             statusBox.innerText = "📡 Szukam sygnału GPS...";
-            logBox.innerText = "🟢 Konfiguracja załadowana (ID: " + DEVICE_ID + ")";
-
             if ("geolocation" in navigator) {
                 navigator.geolocation.watchPosition(sprawdzPozycje, bladGps, {
                     enableHighAccuracy: false,
                     maximumAge: 5000,
                     timeout: 15000
                 });
-            } else {
-                statusBox.innerText = "❌ Przeglądarka nie obsługuje GPS.";
             }
+
+            // 2. Połączenie WebSocket MQTT (brak blokady CORS)
+            const mqttUser = TOKEN.startsWith("FlespiToken ") ? TOKEN : "FlespiToken " + TOKEN;
+            client = mqtt.connect('wss://mqtt.flespi.io:443', {
+                username: mqttUser,
+                password: ''
+            });
+
+            client.on('connect', () => {
+                logBox.innerText = "🟢 Połączono z flespi.io (ID: " + DEVICE_ID + ")";
+            });
+
+            client.on('error', (err) => {
+                logBox.innerText = "🔴 Błąd MQTT: " + err.message;
+            });
         }
 
- function sprawdzPozycje(pos) {
+        function sprawdzPozycje(pos) {
             const myLat = pos.coords.latitude;
             const myLon = pos.coords.longitude;
             const dist = obliczOdleglosc(myLat, myLon, HOME_LAT, HOME_LON);
             const acc = Math.round(pos.coords.accuracy);
-
             const debugInfo = `<br><small style="color:#888">GPS: ${myLat.toFixed(5)}, ${myLon.toFixed(5)} | Dom: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)} (±${acc} m)</small>`;
 
             if (dist <= MAX_DISTANCE_METERS) {
@@ -122,37 +134,18 @@
         }
 
         function bladGps(err) {
-            statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}<br><small>Zezwól na lokalizację w ustawieniach przeglądarki</small>`;
+            statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`;
         }
 
-        async function wyslij(akcja) {
+        function wyslij(akcja) {
+            if (!client || !client.connected) {
+                logBox.innerText = "🔴 Brak połączenia z MQTT — odśwież stronę lub sprawdź token";
+                return;
+            }
             const topic = `KC868_A32/${DEVICE_ID}/SET`;
             const payload = akcja === 'open' ? '{"output32":{"value":true}}' : '{"output31":{"value":true}}';
-            const authHeader = TOKEN.startsWith("FlespiToken ") ? TOKEN : "FlespiToken " + TOKEN;
-
-            logBox.innerText = "⏳ Wysyłanie komendy...";
-
-            try {
-                const response = await fetch('https://flespi.io', {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': authHeader,
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify([{
-                        topic: topic,
-                        payload: payload
-                    }])
-                });
-
-                if (response.ok) {
-                    logBox.innerText = `✅ Wysłano: ${akcja.toUpperCase()} (${new Date().toLocaleTimeString()})`;
-                } else {
-                    logBox.innerText = `🔴 Błąd serwera flespi: HTTP ${response.status} (sprawdź token)`;
-                }
-            } catch (err) {
-                logBox.innerText = `🔴 Błąd sieci: ${err.message}`;
-            }
+            client.publish(topic, payload);
+            logBox.innerText = `✅ Wysłano przez MQTT: ${akcja.toUpperCase()} (${new Date().toLocaleTimeString()})`;
         }
 
         function obliczOdleglosc(lat1, lon1, lat2, lon2) {
