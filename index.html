@@ -99,18 +99,22 @@
             }
         }
 
-        function sprawdzPozycje(pos) {
-            const dist = obliczOdleglosc(pos.coords.latitude, pos.coords.longitude, HOME_LAT, HOME_LON);
+ function sprawdzPozycje(pos) {
+            const myLat = pos.coords.latitude;
+            const myLon = pos.coords.longitude;
+            const dist = obliczOdleglosc(myLat, myLon, HOME_LAT, HOME_LON);
             const acc = Math.round(pos.coords.accuracy);
 
+            const debugInfo = `<br><small style="color:#888">GPS: ${myLat.toFixed(5)}, ${myLon.toFixed(5)} | Dom: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)} (±${acc} m)</small>`;
+
             if (dist <= MAX_DISTANCE_METERS) {
-                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m)<br><small>Dokładność GPS: ±${acc} m</small>`;
+                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m)${debugInfo}`;
                 statusBox.style.borderColor = "#4caf50";
                 document.getElementById('btn-open').disabled = false;
                 document.getElementById('btn-close').disabled = false;
             } else {
                 const km = (dist / 1000).toFixed(2);
-                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu<br><small>Dokładność GPS: ±${acc} m</small>`;
+                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu${debugInfo}`;
                 statusBox.style.borderColor = "#d32f2f";
                 document.getElementById('btn-open').disabled = true;
                 document.getElementById('btn-close').disabled = true;
