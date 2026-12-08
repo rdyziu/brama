@@ -60,13 +60,13 @@
             line-height: 1.25;
             transition: transform 0.1s ease;
         }
-        /* Kolorystyka: Brama garażowa (pierwsza para) */
-        #btn-garage-open { background-color: #2e7d32; }
-        #btn-garage-close { background-color: #512da8; }
+        /* Brama garażowa: jaśniejsza czerwień i jaśniejszy niebieski */
+        #btn-garage-open { background-color: #e53935; }
+        #btn-garage-close { background-color: #1e88e5; }
 
-        /* Kolorystyka: Brama wjazdowa (druga para) */
-        #btn-gate-open { background-color: #d32f2f; }
-        #btn-gate-close { background-color: #1976d2; }
+        /* Brama wjazdowa: ciemniejsza czerwień i ciemniejszy niebieski */
+        #btn-gate-open { background-color: #8e0000; }
+        #btn-gate-close { background-color: #0d47a1; }
 
         button:disabled {
             background-color: #333333 !important;
@@ -105,8 +105,7 @@
         const DEVICE_ID = (parts[3] || "dom").trim();
         const MAX_DISTANCE_METERS = 150;
 
-        // ================= KONFIGURACJA TEMATÓW MQTT (KC868-A32) =================
-        // Podmień tematy (topic) i treść (payload) na te z Twojego KC868-A32:
+        // KONFIGURACJA TEMATÓW MQTT (KC868-A32)
         const MQTT_CONFIG = {
             garaz: {
                 open:  { topic: `${DEVICE_ID}/garaz`, payload: "open" },
@@ -117,7 +116,6 @@
                 close: { topic: `${DEVICE_ID}/brama`, payload: "close" }
             }
         };
-        // =========================================================================
 
         const statusBox = document.getElementById('status-box');
         const logBox = document.getElementById('log');
@@ -254,20 +252,207 @@
                 statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu${debugInfo}`;
                 statusBox.style.borderColor = "#d32f2f";
                 ustawPrzyciski(false);
-}
-}
-function bladGps(err) {
-statusBox.innerHTML = ⚠️ Błąd GPS (${err.code}): ${err.message};
-}
-function wyslij(brama, akcja) {
-if (!ws || !mqttReady || ws.readyState !== WebSocket.OPEN) {
-logBox.innerText = "🔴 Brak połączenia z MQTT — poczekaj na połączenie";
-return;
-}
-const cfg = MQTT_CONFIG[brama][akcja];
-const pkt = buildPublishPacket(cfg.topic, cfg.payload);
-ws.send(pkt);
-const nazwaBramy = brama === 'garaz' ? 'bramy garażowej' : 'bramy wjazdowej';
-const nazwaAkcji = akcja === 'open' ? 'Otwieranie' : 'Zamykanie';
-logBox.innerText = ✅ Wysłano MQTT: ${nazwaAkcji} ${nazwaBramy} (${cfg.topic} -> ${cfg.payload});
-}
+            }
+        }
+
+        function bladGps(err) {
+            statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`;
+        }
+
+        function wyslij(brama, akcja) {
+            if (!ws || !mqttReady || ws.readyState !== WebSocket.OPEN) {
+                logBox.innerText = "🔴 Brak połączenia z MQTT — poczekaj na połączenie";
+                return;
+            }
+
+            const cfg = MQTT_CONFIG[brama][akcja];
+            const pkt = buildPublishPacket(cfg.topic, cfg.payload);
+            ws.send(pkt);
+
+            const nazwaBramy = brama === 'garaz' ? 'bramy garażowej' : 'bramy wjazdowej';
+            const nazwaAkcji = akcja === 'open' ? 'Otwieranie' : 'Zamykanie';
+            logBox.innerText = `✅ Wysłano MQTT: ${nazwaAkcji} ${nazwaBramy} (${cfg.topic} -> ${cfg.payload})`;
+        }
+    </script>
+</body>
+</html>
+        const rawParam = window.location.hash.substring(1) || window.location.search.substring(1);
+        const parts = decodeURIComponent(rawParam).split(';');
+        
+        const TOKEN = (parts[0] || "").replace("FlespiToken ", "").trim();
+        const HOME_LAT = parseFloat(parts[1]) || 0;
+        const HOME_LON = parseFloat(parts[2]) || 0;
+        const DEVICE_ID = (parts[3] || "dom").trim();
+        const MAX_DISTANCE_METERS = 150;
+
+        // KONFIGURACJA TEMATÓW MQTT (KC868-A32)
+        const MQTT_CONFIG = {
+            garaz: {
+                open:  { topic: `${DEVICE_ID}/garaz`, payload: "open" },
+                close: { topic: `${DEVICE_ID}/garaz`, payload: "close" }
+            },
+            wjazdowa: {
+                open:  { topic: `${DEVICE_ID}/brama`, payload: "open" },
+                close: { topic: `${DEVICE_ID}/brama`, payload: "close" }
+            }
+        };
+
+        const statusBox = document.getElementById('status-box');
+        const logBox = document.getElementById('log');
+        const allButtons = document.querySelectorAll('.gate-btn');
+        let ws = null;
+        let mqttReady = false;
+
+        function encodeStr(str) {
+            const bytes = new TextEncoder().encode(str);
+            const res = new Uint8Array(2 + bytes.length);
+            res[0] = (bytes.length >> 8) & 0xff;
+            res[1] = bytes.length & 0xff;
+            res.set(bytes, 2);
+            return res;
+        }
+
+        function encodeRemainingLength(len) {
+            const out = [];
+            do {
+                let digit = len % 128;
+                len = Math.floor(len / 128);
+                if (len > 0) digit |= 0x80;
+                out.push(digit);
+            } while (len > 0);
+            return new Uint8Array(out);
+        }
+
+        function buildConnectPacket(clientId, username) {
+            const proto = encodeStr("MQTT");
+            const header = new Uint8Array([0x04, 0x82, 0x00, 0x3c]);
+            const cid = encodeStr(clientId);
+            const user = encodeStr(username);
+            const bodyLen = proto.length + header.length + cid.length + user.length;
+            const remLen = encodeRemainingLength(bodyLen);
+            const pkt = new Uint8Array(1 + remLen.length + bodyLen);
+            let offset = 0;
+            pkt[offset++] = 0x10;
+            pkt.set(remLen, offset); offset += remLen.length;
+            pkt.set(proto, offset); offset += proto.length;
+            pkt.set(header, offset); offset += header.length;
+            pkt.set(cid, offset); offset += cid.length;
+            pkt.set(user, offset);
+            return pkt;
+        }
+
+        function buildPublishPacket(topic, payload) {
+            const tBytes = encodeStr(topic);
+            const pBytes = new TextEncoder().encode(payload);
+            const bodyLen = tBytes.length + pBytes.length;
+            const remLen = encodeRemainingLength(bodyLen);
+            const pkt = new Uint8Array(1 + remLen.length + bodyLen);
+            let offset = 0;
+            pkt[offset++] = 0x30;
+            pkt.set(remLen, offset); offset += remLen.length;
+            pkt.set(tBytes, offset); offset += tBytes.length;
+            pkt.set(pBytes, offset);
+            return pkt;
+        }
+
+        function obliczOdleglosc(lat1, lon1, lat2, lon2) {
+            const R = 6371e3;
+            const rad = Math.PI / 180;
+            const dLat = (lat2 - lat1) * rad;
+            const dLon = (lon2 - lon1) * rad;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        function ustawPrzyciski(odblokowane) {
+            allButtons.forEach(btn => btn.disabled = !odblokowane);
+        }
+
+        function polaczMqtt() {
+            ws = new WebSocket("wss://mqtt.flespi.io:443", "mqtt");
+            ws.binaryType = "arraybuffer";
+
+            ws.onopen = () => {
+                const cid = "tesla_" + Math.random().toString(16).slice(2, 10);
+                ws.send(buildConnectPacket(cid, TOKEN));
+            };
+
+            ws.onmessage = (evt) => {
+                const data = new Uint8Array(evt.data);
+                if (data[0] === 0x20) {
+                    if (data[3] === 0x00) {
+                        mqttReady = true;
+                        logBox.innerText = "🟢 Połączono z flespi.io (ID: " + DEVICE_ID + ")";
+                    } else {
+                        logBox.innerText = "🔴 Odrzucono połączenie MQTT (kod: " + data[3] + " — sprawdź token)";
+                    }
+                }
+            };
+
+            ws.onerror = () => {
+                logBox.innerText = "🔴 Błąd połączenia WebSocket z flespi.io";
+            };
+
+            ws.onclose = () => {
+                mqttReady = false;
+                setTimeout(polaczMqtt, 3000);
+            };
+        }
+
+        if (!TOKEN || !HOME_LAT || !HOME_LON) {
+            statusBox.innerHTML = "⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu:<br>#TOKEN;LAT;LON;dom</small>";
+        } else {
+            statusBox.innerText = "📡 Szukam sygnału GPS...";
+            if ("geolocation" in navigator) {
+                navigator.geolocation.watchPosition(sprawdzPozycje, bladGps, {
+                    enableHighAccuracy: false,
+                    maximumAge: 5000,
+                    timeout: 15000
+                });
+            }
+            polaczMqtt();
+        }
+
+        function sprawdzPozycje(pos) {
+            const myLat = pos.coords.latitude;
+            const myLon = pos.coords.longitude;
+            const dist = obliczOdleglosc(myLat, myLon, HOME_LAT, HOME_LON);
+            const acc = Math.round(pos.coords.accuracy);
+            const debugInfo = `<br><small style="color:#888">GPS: ${myLat.toFixed(5)}, ${myLon.toFixed(5)} | Dom: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)} (±${acc} m)</small>`;
+
+            if (dist <= MAX_DISTANCE_METERS) {
+                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m)${debugInfo}`;
+                statusBox.style.borderColor = "#4caf50";
+                ustawPrzyciski(true);
+            } else {
+                const km = (dist / 1000).toFixed(2);
+                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu${debugInfo}`;
+                statusBox.style.borderColor = "#d32f2f";
+                ustawPrzyciski(false);
+            }
+        }
+
+        function bladGps(err) {
+            statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`;
+        }
+
+        function wyslij(brama, akcja) {
+            if (!ws || !mqttReady || ws.readyState !== WebSocket.OPEN) {
+                logBox.innerText = "🔴 Brak połączenia z MQTT — poczekaj na połączenie";
+                return;
+            }
+
+            const cfg = MQTT_CONFIG[brama][akcja];
+            const pkt = buildPublishPacket(cfg.topic, cfg.payload);
+            ws.send(pkt);
+
+            const nazwaBramy = brama === 'garaz' ? 'bramy garażowej' : 'bramy wjazdowej';
+            const nazwaAkcji = akcja === 'open' ? 'Otwieranie' : 'Zamykanie';
+            logBox.innerText = `✅ Wysłano MQTT: ${nazwaAkcji} ${nazwaBramy} (${cfg.topic} -> ${cfg.payload})`;
+        }
+    </script>
+</body>
+</html>
