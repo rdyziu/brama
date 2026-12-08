@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Brama Dom</title>
+    <title>Tesla Bramy Dom</title>
     <style>
         body {
             background-color: #121212;
@@ -20,211 +20,170 @@
         }
         #status-box {
             background: #1e1e1e;
-            padding: 20px 25px;
+            padding: 18px 25px;
             border-radius: 16px;
             text-align: center;
-            margin-bottom: 25px;
+            margin-bottom: 20px;
             width: 100%;
             max-width: 700px;
-            font-size: 22px;
+            font-size: 20px;
             border: 2px solid #444;
             line-height: 1.4;
+        }
+        .section-label {
+            width: 100%;
+            max-width: 700px;
+            font-size: 15px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: #999;
+            margin: 12px 0 8px 4px;
+            font-weight: 600;
         }
         .buttons {
             display: flex;
             gap: 20px;
             width: 100%;
             max-width: 700px;
+            margin-bottom: 10px;
         }
         button {
             flex: 1;
-            height: 150px;
-            font-size: 26px;
+            height: 135px;
+            font-size: 24px;
             font-weight: bold;
             border: none;
             border-radius: 20px;
             color: white;
             cursor: pointer;
+            transition: transform 0.1s ease;
         }
-        #btn-open { background-color: #d32f2f; }
-        #btn-close { background-color: #1976d2; }
+        /* Kolorystyka: Brama w ogrodzeniu */
+        #btn-fence-open { background-color: #d32f2f; }
+        #btn-fence-close { background-color: #1976d2; }
+
+        /* Kolorystyka: Brama garażowa */
+        #btn-garage-open { background-color: #2e7d32; }
+        #btn-garage-close { background-color: #512da8; }
+
         button:disabled {
             background-color: #333333 !important;
             color: #777777 !important;
             cursor: not-allowed;
         }
         button:active:not(:disabled) { transform: scale(0.96); }
-        #log { margin-top: 20px; color: #bbb; font-size: 16px; text-align: center; }
+        #log { margin-top: 20px; color: #bbb; font-size: 16px; text-align: center; min-height: 24px; }
     </style>
 </head>
 <body>
 
-    <div id="status-box">Inicjalizacja...</div>
+    <div id="status-box">Inicjalizacja GPS...</div>
 
+    <div class="section-label">Brama wjazdowa (ogrodzenie)</div>
     <div class="buttons">
-        <button id="btn-open" disabled onclick="wyslij('open')">OTWÓRZ BRAMĘ</button>
-        <button id="btn-close" disabled onclick="wyslij('close')">ZAMKNIJ BRAMĘ</button>
+        <button id="btn-fence-open" class="gate-btn" disabled onclick="wyslij('ogrodzenie', 'open')">OTWÓRZ<br>OGRODZENIE</button>
+        <button id="btn-fence-close" class="gate-btn" disabled onclick="wyslij('ogrodzenie', 'close')">ZAMKNIJ<br>OGRODZENIE</button>
     </div>
 
-    <div id="log">Łączenie z chmurą MQTT...</div>
+    <div class="section-label">Brama garażowa</div>
+    <div class="buttons">
+        <button id="btn-garage-open" class="gate-btn" disabled onclick="wyslij('garaz', 'open')">OTWÓRZ<br>GARAŻ</button>
+        <button id="btn-garage-close" class="gate-btn" disabled onclick="wyslij('garaz', 'close')">ZAMKNIJ<br>GARAŻ</button>
+    </div>
+
+    <div id="log">Oczekiwanie na polecenie...</div>
 
     <script>
-        const rawParam = window.location.hash.substring(1) || window.location.search.substring(1);
-        const parts = decodeURIComponent(rawParam).split(';');
-        
-        const TOKEN = (parts[0] || "").replace("FlespiToken ", "").trim();
-        const HOME_LAT = parseFloat(parts[1]) || 0;
-        const HOME_LON = parseFloat(parts[2]) || 0;
-        const DEVICE_ID = (parts[3] || "dom").trim();
-        const MAX_DISTANCE_METERS = 100;
+        // ================= KONFIGURACJA =================
+        const DOM_LAT = 52.2297;       // <-- WPISZ SZEROKOŚĆ GEOGRAFICZNĄ DOMU
+        const DOM_LON = 21.0122;       // <-- WPISZ DŁUGOŚĆ GEOGRAFICZNĄ DOMU
+        const MAX_DYSTANS_M = 100;     // Maksymalna odległość w metrach odblokowująca przyciski
+
+        // Adresy URL / Webhooki do sterowania (podmień na swoje)
+        const ENDPOINTS = {
+            ogrodzenie: {
+                open: "https://twoj-adres.pl",
+                close: "https://twoj-adres.pl"
+            },
+            garaz: {
+                open: "https://twoj-adres.pl",
+                close: "https://twoj-adres.pl"
+            }
+        };
+        // ================================================
 
         const statusBox = document.getElementById('status-box');
         const logBox = document.getElementById('log');
-        let ws = null;
-        let mqttReady = false;
+        const allButtons = document.querySelectorAll('.gate-btn');
 
-        // Wbudowany natywny koder pakietów MQTT 3.1.1 (0 zewnętrznych bibliotek!)
-        function encodeStr(str) {
-            const bytes = new TextEncoder().encode(str);
-            const res = new Uint8Array(2 + bytes.length);
-            res[0] = (bytes.length >> 8) & 0xff;
-            res[1] = bytes.length & 0xff;
-            res.set(bytes, 2);
-            return res;
+        // Obliczanie odległości w metrach (wzór Haversine)
+        function obliczDystans(lat1, lon1, lat2, lon2) {
+            const R = 6371e3; // promień Ziemi w metrach
+            const rad = Math.PI / 180;
+            const dLat = (lat2 - lat1) * rad;
+            const dLon = (lon2 - lon1) * rad;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return Math.round(R * c);
         }
 
-        function encodeRemainingLength(len) {
-            const out = [];
-            do {
-                let digit = len % 128;
-                len = Math.floor(len / 128);
-                if (len > 0) digit |= 0x80;
-                out.push(digit);
-            } while (len > 0);
-            return new Uint8Array(out);
+        function ustawPrzyciski(odblokowane) {
+            allButtons.forEach(btn => btn.disabled = !odblokowane);
         }
 
-        function buildConnectPacket(clientId, username) {
-            const proto = encodeStr("MQTT");
-            const header = new Uint8Array([0x04, 0x82, 0x00, 0x3c]); // v3.1.1, Username flag + CleanSession, KeepAlive 60s
-            const cid = encodeStr(clientId);
-            const user = encodeStr(username);
-            const bodyLen = proto.length + header.length + cid.length + user.length;
-            const remLen = encodeRemainingLength(bodyLen);
-            const pkt = new Uint8Array(1 + remLen.length + bodyLen);
-            let offset = 0;
-            pkt[offset++] = 0x10; // CONNECT
-            pkt.set(remLen, offset); offset += remLen.length;
-            pkt.set(proto, offset); offset += proto.length;
-            pkt.set(header, offset); offset += header.length;
-            pkt.set(cid, offset); offset += cid.length;
-            pkt.set(user, offset);
-            return pkt;
-        }
+        // Nasłuchiwanie pozycji GPS
+        if ("geolocation" in navigator) {
+            navigator.geolocation.watchPosition(
+                (pos) => {
+                    const dystans = obliczDystans(
+                        pos.coords.latitude,
+                        pos.coords.longitude,
+                        DOM_LAT,
+                        DOM_LON
+                    );
 
-        function buildPublishPacket(topic, payload) {
-            const tBytes = encodeStr(topic);
-            const pBytes = new TextEncoder().encode(payload);
-            const bodyLen = tBytes.length + pBytes.length;
-            const remLen = encodeRemainingLength(bodyLen);
-            const pkt = new Uint8Array(1 + remLen.length + bodyLen);
-            let offset = 0;
-            pkt[offset++] = 0x30; // PUBLISH QoS 0
-            pkt.set(remLen, offset); offset += remLen.length;
-            pkt.set(tBytes, offset); offset += tBytes.length;
-            pkt.set(pBytes, offset);
-            return pkt;
-        }
-
-        function polaczMqtt() {
-            ws = new WebSocket("wss://mqtt.flespi.io:443", "mqtt");
-            ws.binaryType = "arraybuffer";
-
-            ws.onopen = () => {
-                const cid = "tesla_" + Math.random().toString(16).slice(2, 10);
-                ws.send(buildConnectPacket(cid, TOKEN));
-            };
-
-            ws.onmessage = (evt) => {
-                const data = new Uint8Array(evt.data);
-                if (data[0] === 0x20) { // CONNACK
-                    if (data[3] === 0x00) {
-                        mqttReady = true;
-                        logBox.innerText = "🟢 Połączono z flespi.io (ID: " + DEVICE_ID + ")";
+                    if (dystans <= MAX_DYSTANS_M) {
+                        statusBox.style.borderColor = "#4caf50";
+                        statusBox.innerHTML = `✅ Jesteś w strefie domu (<b>${dystans} m</b>)<br>Przyciski odblokowane`;
+                        ustawPrzyciski(true);
                     } else {
-                        logBox.innerText = "🔴 Odrzucono połączenie MQTT (kod: " + data[3] + " — sprawdź token)";
+                        statusBox.style.borderColor = "#f44336";
+                        statusBox.innerHTML = `🔒 Za daleko od domu (<b>${dystans} m</b>)<br>Zbliż się na min. ${MAX_DYSTANS_M} m`;
+                        ustawPrzyciski(false);
                     }
-                }
-            };
-
-            ws.onerror = () => {
-                logBox.innerText = "🔴 Błąd połączenia WebSocket z flespi.io";
-            };
-
-            ws.onclose = () => {
-                mqttReady = false;
-                setTimeout(polaczMqtt, 3000); // Automatyczne wznawianie połączenia
-            };
-        }
-
-        if (!TOKEN || !HOME_LAT || !HOME_LON) {
-            statusBox.innerHTML = "⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu:<br>#TOKEN;LAT;LON;dom</small>";
+                },
+                (err) => {
+                    statusBox.style.borderColor = "#ff9800";
+                    statusBox.innerHTML = `⚠️ Błąd GPS: ${err.message}`;
+                    ustawPrzyciski(false);
+                },
+                { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+            );
         } else {
-            statusBox.innerText = "📡 Szukam sygnału GPS...";
-            if ("geolocation" in navigator) {
-                navigator.geolocation.watchPosition(sprawdzPozycje, bladGps, {
-                    enableHighAccuracy: false,
-                    maximumAge: 5000,
-                    timeout: 15000
-                });
+            statusBox.innerHTML = "❌ Przeglądarka nie obsługuje GPS.";
+        }
+
+        // Wysyłanie żądania do wybranej bramy
+        async function wyslij(brama, akcja) {
+            const url = ENDPOINTS[brama][akcja];
+            const nazwaBramy = brama === 'ogrodzenie' ? 'Ogrodzenie' : 'Garaż';
+            const nazwaAkcji = akcja === 'open' ? 'Otwieranie' : 'Zamykanie';
+
+            logBox.innerText = `⏳ Wysyłanie: ${nazwaAkcji} (${nazwaBramy})...`;
+
+            try {
+                // W zależności od Twojego serwera może być potrzebny nagłówek Authorization lub metoda POST
+                const response = await fetch(url, { method: 'GET' });
+                if (response.ok) {
+                    logBox.innerText = `✅ Sukces: ${nazwaAkcji} (${nazwaBramy})`;
+                } else {
+                    logBox.innerText = `⚠️ Błąd serwera (${response.status}) dla: ${nazwaBramy}`;
+                }
+            } catch (error) {
+                logBox.innerText = `❌ Błąd połączenia: ${error.message}`;
             }
-            polaczMqtt();
-        }
-
-        function sprawdzPozycje(pos) {
-            const myLat = pos.coords.latitude;
-            const myLon = pos.coords.longitude;
-            const dist = obliczOdleglosc(myLat, myLon, HOME_LAT, HOME_LON);
-            const acc = Math.round(pos.coords.accuracy);
-            const debugInfo = `<br><small style="color:#888">GPS: ${myLat.toFixed(5)}, ${myLon.toFixed(5)} | Dom: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)} (±${acc} m)</small>`;
-
-            if (dist <= MAX_DISTANCE_METERS) {
-                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m)${debugInfo}`;
-                statusBox.style.borderColor = "#4caf50";
-                document.getElementById('btn-open').disabled = false;
-                document.getElementById('btn-close').disabled = false;
-            } else {
-                const km = (dist / 1000).toFixed(2);
-                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${km} km od domu${debugInfo}`;
-                statusBox.style.borderColor = "#d32f2f";
-                document.getElementById('btn-open').disabled = true;
-                document.getElementById('btn-close').disabled = true;
-            }
-        }
-
-        function bladGps(err) {
-            statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`;
-        }
-
-        function wyslij(akcja) {
-            if (!ws || !mqttReady || ws.readyState !== WebSocket.OPEN) {
-                logBox.innerText = "🔴 Brak połączenia z MQTT — trwa ponowne łączenie...";
-                return;
-            }
-            const topic = `KC868_A32/${DEVICE_ID}/SET`;
-            const payload = akcja === 'open' ? '{"output32":{"value":true}}' : '{"output31":{"value":true}}';
-            ws.send(buildPublishPacket(topic, payload));
-            logBox.innerText = `✅ Wysłano: ${akcja.toUpperCase()} (${new Date().toLocaleTimeString()})`;
-        }
-
-        function obliczOdleglosc(lat1, lon1, lat2, lon2) {
-            const R = 6371e3;
-            const φ1 = lat1 * Math.PI / 180;
-            const φ2 = lat2 * Math.PI / 180;
-            const Δφ = (lat2 - lat1) * Math.PI / 180;
-            const Δλ = (lon2 - lon1) * Math.PI / 180;
-            const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ/2) * Math.sin(Δλ/2);
-            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
         }
     </script>
 </body>
