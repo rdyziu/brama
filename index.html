@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Bramy Dom</title>
+    <title>Tesla Brama Dom</title>
     <style>
         body {
             background-color: #121212;
@@ -20,184 +20,48 @@
         }
         #status-box {
             background: #1e1e1e;
-            padding: 18px 25px;
+            padding: 20px 25px;
             border-radius: 16px;
             text-align: center;
-            margin-bottom: 20px;
+            margin-bottom: 25px;
             width: 100%;
             max-width: 700px;
-            font-size: 20px;
+            font-size: 22px;
             border: 2px solid #444;
             line-height: 1.4;
-        }
-        .section-label {
-            width: 100%;
-            max-width: 700px;
-            font-size: 14px;
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
-            color: #999;
-            margin: 12px 0 8px 4px;
-            font-weight: 600;
         }
         .buttons {
             display: flex;
             gap: 20px;
             width: 100%;
             max-width: 700px;
-            margin-bottom: 10px;
         }
         button {
             flex: 1;
-            height: 135px;
-            font-size: 22px;
+            height: 150px;
+            font-size: 26px;
             font-weight: bold;
             border: none;
             border-radius: 20px;
             color: white;
             cursor: pointer;
-            padding: 10px;
-            line-height: 1.25;
-            transition: transform 0.1s ease;
         }
-        /* Kolorystyka: Brama garażowa (pierwsza para) */
-        #btn-garage-open { background-color: #2e7d32; }
-        #btn-garage-close { background-color: #512da8; }
-
-        /* Kolorystyka: Brama wjazdowa (druga para) */
-        #btn-gate-open { background-color: #d32f2f; }
-        #btn-gate-close { background-color: #1976d2; }
-
+        #btn-open { background-color: #d32f2f; }
+        #btn-close { background-color: #1976d2; }
         button:disabled {
             background-color: #333333 !important;
             color: #777777 !important;
             cursor: not-allowed;
         }
         button:active:not(:disabled) { transform: scale(0.96); }
-        #log { margin-top: 20px; color: #bbb; font-size: 16px; text-align: center; min-height: 24px; }
+        #log { margin-top: 20px; color: #bbb; font-size: 16px; text-align: center; }
     </style>
 </head>
 <body>
 
-    <div id="status-box">Inicjalizacja GPS...</div>
+    <div id="status-box">Inicjalizacja...</div>
 
-    <div class="section-label">Brama garażowa (+ automatycznie wjazdowa)</div>
     <div class="buttons">
-        <button id="btn-garage-open" class="gate-btn" disabled onclick="obsluzKlikniecie('garaz', 'open')">OTWÓRZ BRAMĘ GARAŻOWĄ</button>
-        <button id="btn-garage-close" class="gate-btn" disabled onclick="obsluzKlikniecie('garaz', 'close')">ZAMKNIJ BRAMĘ GARAŻOWĄ</button>
+        <button id="btn-open" disabled onclick="wyslij('open')">OTWÓRZ BRAMĘ</button>
+        <button id="btn-close" disabled onclick="wyslij('close')">ZAMKNIJ BRAMĘ</button>
     </div>
-
-    <div class="section-label">Tylko brama wjazdowa</div>
-    <div class="buttons">
-        <button id="btn-gate-open" class="gate-btn" disabled onclick="obsluzKlikniecie('wjazdowa', 'open')">OTWÓRZ BRAMĘ WJAZDOWĄ</button>
-        <button id="btn-gate-close" class="gate-btn" disabled onclick="obsluzKlikniecie('wjazdowa', 'close')">ZAMKNIJ BRAMĘ WJAZDOWĄ</button>
-    </div>
-
-    <div id="log">Oczekiwanie na polecenie...</div>
-
-    <script>
-        // ================= KONFIGURACJA =================
-        const DOM_LAT = 52.2297;           // <-- WPISZ SZEROKOŚĆ GEOGRAFICZNĄ DOMU
-        const DOM_LON = 21.0122;           // <-- WPISZ DŁUGOŚĆ GEOGRAFICZNĄ DOMU
-        const MAX_DYSTANS_M = 100;         // Maksymalna odległość w metrach odblokowująca przyciski
-        const POWIAZ_WJAZD_Z_GARAZEM = true; // true = kliknięcie garażu otwiera/zamyka też bramę wjazdową
-        const OPOZNIENIE_MS = 400;         // Przerwa między wysłaniem 1. i 2. żądania do KC868 (w ms)
-
-        // Adresy URL do sterowania KC868-A32 (podmień na swoje)
-        const ENDPOINTS = {
-            garaz: {
-                open: "http://192.168.1",
-                close: "http://192.168.1"
-            },
-            wjazdowa: {
-                open: "http://192.168.1",
-                close: "http://192.168.1"
-            }
-        };
-        // ================================================
-
-        const statusBox = document.getElementById('status-box');
-        const logBox = document.getElementById('log');
-        const allButtons = document.querySelectorAll('.gate-btn');
-
-        function obliczDystans(lat1, lon1, lat2, lon2) {
-            const R = 6371e3;
-            const rad = Math.PI / 180;
-            const dLat = (lat2 - lat1) * rad;
-            const dLon = (lon2 - lon1) * rad;
-            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) *
-                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            return Math.round(R * c);
-        }
-
-        function ustawPrzyciski(odblokowane) {
-            allButtons.forEach(btn => btn.disabled = !odblokowane);
-        }
-
-        if ("geolocation" in navigator) {
-            navigator.geolocation.watchPosition(
-                (pos) => {
-                    const dystans = obliczDystans(
-                        pos.coords.latitude,
-                        pos.coords.longitude,
-                        DOM_LAT,
-                        DOM_LON
-                    );
-
-                    if (dystans <= MAX_DYSTANS_M) {
-                        statusBox.style.borderColor = "#4caf50";
-                        statusBox.innerHTML = `✅ Jesteś w strefie domu (<b>${dystans} m</b>)<br>Przyciski odblokowane`;
-                        ustawPrzyciski(true);
-                    } else {
-                        statusBox.style.borderColor = "#f44336";
-                        statusBox.innerHTML = `🔒 Za daleko od domu (<b>${dystans} m</b>)<br>Zbliż się na min. ${MAX_DYSTANS_M} m`;
-                        ustawPrzyciski(false);
-                    }
-                },
-                (err) => {
-                    statusBox.style.borderColor = "#ff9800";
-                    statusBox.innerHTML = `⚠️ Błąd GPS: ${err.message}`;
-                    ustawPrzyciski(false);
-                },
-                { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
-            );
-        } else {
-            statusBox.innerHTML = "❌ Przeglądarka nie obsługuje GPS.";
-        }
-
-        async function wyslijZadanie(brama, akcja) {
-            const url = ENDPOINTS[brama][akcja];
-            const response = await fetch(url, { method: 'GET' });
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status} (${brama})`);
-            }
-        }
-
-        async function obsluzKlikniecie(brama, akcja) {
-            const nazwaAkcji = akcja === 'open' ? 'Otwieranie' : 'Zamykanie';
-
-            try {
-                if (brama === 'garaz' && POWIAZ_WJAZD_Z_GARAZEM) {
-                    logBox.innerText = `⏳ ${nazwaAkcji}: brama garażowa + wjazdowa...`;
-                    await wyslijZadanie('garaz', akcja);
-                    
-                    // Krótki odstęp, aby nie przeciążyć modułu sieciowego w KC868-A32
-                    await new Promise(r => setTimeout(r, OPOZNIENIE_MS));
-                    
-                    await wyslijZadanie('wjazdowa', akcja);
-                    logBox.innerText = `✅ Wysłano: ${nazwaAkcji} (Garaż + Wjazd)`;
-                } else {
-                    const nazwaBramy = brama === 'garaz' ? 'bramy garażowej' : 'bramy wjazdowej';
-                    logBox.innerText = `⏳ ${nazwaAkcji} ${nazwaBramy}...`;
-                    await wyslijZadanie(brama, akcja);
-                    logBox.innerText = `✅ Wysłano: ${nazwaAkcji} ${nazwaBramy}`;
-                }
-            } catch (error) {
-                logBox.innerText = `❌ Błąd komunikacji z KC868: ${error.message}`;
-            }
-        }
-    </script>
-</body>
-</html>
