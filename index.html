@@ -1,110 +1,364 @@
+
 <!DOCTYPE html>
 <html lang="pl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tesla Brama Dom</title>
-<style>
-body{background:#121212;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;box-sizing:border-box}
-#status-box{background:#1e1e1e;padding:20px 25px;border-radius:16px;text-align:center;margin-bottom:20px;width:100%;max-width:700px;font-size:20px;border:2px solid #444;line-height:1.4}
-.section-label{width:100%;max-width:700px;font-size:14px;text-transform:uppercase;letter-spacing:1.5px;color:#999;margin:12px 0 8px 4px;font-weight:600}
-.buttons{display:flex;gap:20px;width:100%;max-width:700px;margin-bottom:10px}
-button{flex:1;height:135px;font-size:22px;font-weight:bold;border:none;border-radius:20px;color:#fff;cursor:pointer;padding:10px;line-height:1.25;transition:transform .1s ease}
-#btn-garage-open{background:#e53935}
-#btn-garage-close{background:#1e88e5}
-#btn-gate-open{background:#8e0000}
-#btn-gate-close{background:#0d47a1}
-button:disabled{background:#333!important;color:#777!important;cursor:not-allowed}
-button:active:not(:disabled){transform:scale(.96)}
-#log{margin-top:20px;color:#bbb;font-size:15px;text-align:center;min-height:24px;word-break:break-all;max-width:700px;background:#1a1a1a;padding:12px 16px;border-radius:12px;border:1px solid #333}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tesla Brama Dom</title>
+
+    <style>
+        body {
+            background: #121212;
+            color: #fff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        #status-box {
+            background: #1e1e1e;
+            padding: 20px 25px;
+            border-radius: 16px;
+            text-align: center;
+            margin-bottom: 20px;
+            width: 100%;
+            max-width: 700px;
+            font-size: 20px;
+            border: 2px solid #444;
+            line-height: 1.4;
+        }
+
+        .section-label {
+            width: 100%;
+            max-width: 700px;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: #999;
+            margin: 12px 0 8px 4px;
+            font-weight: 600;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+            max-width: 700px;
+            margin-bottom: 10px;
+        }
+
+        button {
+            flex: 1;
+            height: 135px;
+            font-size: 22px;
+            font-weight: bold;
+            border: none;
+            border-radius: 20px;
+            color: #fff;
+            cursor: pointer;
+            padding: 10px;
+            line-height: 1.25;
+            transition: transform .1s ease;
+        }
+
+        #btn-garage-open {
+            background: #e53935;
+        }
+
+        #btn-garage-close {
+            background: #1e88e5;
+        }
+
+        #btn-gate-open {
+            background: #8e0000;
+        }
+
+        #btn-gate-close {
+            background: #0d47a1;
+        }
+
+        button:disabled {
+            background: #333 !important;
+            color: #777 !important;
+            cursor: not-allowed;
+        }
+
+        button:active:not(:disabled) {
+            transform: scale(.96);
+        }
+
+        #log {
+            margin-top: 20px;
+            color: #bbb;
+            font-size: 15px;
+            text-align: center;
+            min-height: 24px;
+            word-break: break-all;
+            max-width: 700px;
+            background: #1a1a1a;
+            padding: 12px 16px;
+            border-radius: 12px;
+            border: 1px solid #333;
+        }
+    </style>
 </head>
+
 <body>
-<div id="status-box">Inicjalizacja...</div>
-<div class="section-label">Brama garażowa</div>
-<div class="buttons">
-<button id="btn-garage-open" class="gate-btn" disabled onclick="wyslij('garaz','open')">OTWÓRZ BRAMĘ GARAŻOWĄ</button>
-<button id="btn-garage-close" class="gate-btn" disabled onclick="wyslij('garaz','close')">ZAMKNIJ BRAMĘ GARAŻOWĄ</button>
-</div>
-<div class="section-label">Brama wjazdowa</div>
-<div class="buttons">
-<button id="btn-gate-open" class="gate-btn" disabled onclick="wyslij('wjazdowa','open')">OTWÓRZ BRAMĘ WJAZDOWĄ</button>
-<button id="btn-gate-close" class="gate-btn" disabled onclick="wyslij('wjazdowa','close')">ZAMKNIJ BRAMĘ WJAZDOWĄ</button>
-</div>
-<div id="log">Łączenie z chmurą MQTT...</div>
-<script>
-const rawParam=window.location.hash.substring(1)||window.location.search.substring(1);
-const parts=decodeURIComponent(rawParam).split(';');
-const TOKEN=(parts[0]||"").replace("FlespiToken ","").trim();
-const HOME_LAT=parseFloat(parts[1])||0;
-const HOME_LON=parseFloat(parts[2])||0;
-const DEVICE_ID=(parts[3]||"dom").trim();
-const MAX_DISTANCE_METERS=150;
+    <div id="status-box">Inicjalizacja...</div>
 
-// ================= KONFIGURACJA WYJŚĆ KC868-A32 (KCS) =================
-const WYJSCIA_KCS = {
-    garaz: "output31",      // Wyjście 31 -> Brama garażowa
-    wjazdowa: "output30"     // Wyjście 30  -> Brama wjazdowa
-};
-const TRYB_IMPULSOWY = false; // true = wysyła value:true, a po 600ms value:false
-const CZAS_IMPULSU_MS = 600;
-// =====================================================================
+    <div class="section-label">Brama garażowa</div>
 
-const statusBox=document.getElementById('status-box');
-const logBox=document.getElementById('log');
-const allButtons=document.querySelectorAll('.gate-btn');
-let ws=null,mqttReady=false;
+    <div class="buttons">
+        <button id="btn-garage-open" class="gate-btn" disabled
+                onclick="wyslij('garaz','open')">
+            OTWÓRZ BRAMĘ GARAŻOWĄ
+        </button>
 
-function encodeStr(s){const b=new TextEncoder().encode(s),r=new Uint8Array(2+b.length);r[0]=(b.length>>8)&255;r[1]=b.length&255;r.set(b,2);return r}
-function encodeLen(l){const o=[];do{let d=l%128;l=Math.floor(l/128);if(l>0)d|=128;o.push(d)}while(l>0);return new Uint8Array(o)}
-function buildConnect(id,u){const p=encodeStr("MQTT"),h=new Uint8Array([4,130,0,60]),c=encodeStr(id),us=encodeStr(u),bl=p.length+h.length+c.length+us.length,rl=encodeLen(bl),pkt=new Uint8Array(1+rl.length+bl);let o=0;pkt[o++]=16;pkt.set(rl,o);o+=rl.length;pkt.set(p,o);o+=p.length;pkt.set(h,o);o+=h.length;pkt.set(c,o);o+=c.length;pkt.set(us,o);return pkt}
-function buildPublish(t,pl){const tb=encodeStr(t),pb=new TextEncoder().encode(pl),bl=tb.length+pb.length,rl=encodeLen(bl),pkt=new Uint8Array(1+rl.length+bl);let o=0;pkt[o++]=48;pkt.set(rl,o);o+=rl.length;pkt.set(tb,o);o+=tb.length;pkt.set(pb,o);return pkt}
-function obliczOdleglosc(a,b,c,d){const R=6371e3,r=Math.PI/180,d1=(c-a)*r,d2=(d-b)*r,x=Math.sin(d1/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(d2/2)**2;return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))}
-function ustawPrzyciski(on){allButtons.forEach(b=>b.disabled=!on)}
+        <button id="btn-garage-close" class="gate-btn" disabled
+                onclick="wyslij('garaz','close')">
+            ZAMKNIJ BRAMĘ GARAŻOWĄ
+        </button>
+    </div>
 
-function polaczMqtt(){
-ws=new WebSocket("wss://mqtt.flespi.io:443","mqtt");
-ws.binaryType="arraybuffer";
-ws.onopen=()=>ws.send(buildConnect("tesla_"+Math.random().toString(16).slice(2,10),TOKEN));
-ws.onmessage=e=>{const d=new Uint8Array(e.data);if(d[0]===32){if(d[3]===0){mqttReady=true;logBox.innerText="🟢 Połączono z flespi.io | Temat docelowy: "+DEVICE_ID+"/SET"}else{logBox.innerText="🔴 Odrzucono MQTT (kod: "+d[3]+")"}}};
-ws.onerror=()=>logBox.innerText="🔴 Błąd WebSocket flespi.io";
-ws.onclose=()=>{mqttReady=false;setTimeout(polaczMqtt,3000)};
-}
+    <div class="section-label">Brama wjazdowa</div>
 
-if(!TOKEN||!HOME_LAT||!HOME_LON){
-statusBox.innerHTML="⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu: #TOKEN;LAT;LON;KC868_A32/UID</small>";
-}else{
-statusBox.innerText="📡 Szukam sygnału GPS...";
-if("geolocation"in navigator){navigator.geolocation.watchPosition(sprawdzPozycje,err=>statusBox.innerHTML=`⚠️ Błąd GPS (${err.code}): ${err.message}`,{enableHighAccuracy:false,maximumAge:5000,timeout:15000})}
-polaczMqtt();
-}
+    <div class="buttons">
+        <button id="btn-gate-open" class="gate-btn" disabled
+                onclick="wyslij('wjazdowa','open')">
+            OTWÓRZ BRAMĘ WJAZDOWĄ
+        </button>
 
-function sprawdzPozycje(pos){
-const myLat=pos.coords.latitude,myLon=pos.coords.longitude,dist=obliczOdleglosc(myLat,myLon,HOME_LAT,HOME_LON),acc=Math.round(pos.coords.accuracy);
-const info=`<br><small style="color:#888">GPS: ${myLat.toFixed(5)}, ${myLon.toFixed(5)} | Dom: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)} (±${acc} m)</small>`;
-if(dist<=MAX_DISTANCE_METERS){statusBox.innerHTML=`🟢 W STREFIE DOMU (${Math.round(dist)} m)${info}`;statusBox.style.borderColor="#4caf50";ustawPrzyciski(true)}
-else{statusBox.innerHTML=`🔒 ZABLOKOWANE — Jesteś ${(dist/1000).toFixed(2)} km od domu${info}`;statusBox.style.borderColor="#d32f2f";ustawPrzyciski(false)}
-}
+        <button id="btn-gate-close" class="gate-btn" disabled
+                onclick="wyslij('wjazdowa','close')">
+            ZAMKNIJ BRAMĘ WJAZDOWĄ
+        </button>
+    </div>
 
-async function wyslij(brama,akcja){
-if(!ws||!mqttReady||ws.readyState!==WebSocket.OPEN){logBox.innerText="🔴 Brak połączenia z MQTT";return}
+    <div id="log">Łączenie z chmurą MQTT...</div>
 
-const wyjscie = WYJSCIA_KCS[brama];
-const topic = `${DEVICE_ID}/SET`;
+    <script>
+        const rawParam = window.location.hash.substring(1) || window.location.search.substring(1);
+        const parts = decodeURIComponent(rawParam).split(';');
 
-const payloadOn = JSON.stringify({ [wyjscie]: { value: true } });
-ws.send(buildPublish(topic, payloadOn));
-logBox.innerHTML = `📤 <b>Temat:</b> ${topic}<br><b>JSON:</b> ${payloadOn}`;
+        const TOKEN = (parts[0] || "").replace("FlespiToken ", "").trim();
+        const HOME_LAT = parseFloat(parts[1]) || 0;
+        const HOME_LON = parseFloat(parts[2]) || 0;
+        const DEVICE_ID = (parts[3] || "dom").trim();
 
-if (TRYB_IMPULSOWY) {
-    await new Promise(r => setTimeout(r, CZAS_IMPULSU_MS));
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        const payloadOff = JSON.stringify({ [wyjscie]: { value: false } });
-        ws.send(buildPublish(topic, payloadOff));
-        logBox.innerHTML = `✅ <b>Temat:</b> ${topic}<br><b>Impuls zakończony:</b> ${payloadOff}`;
-    }
-}
-}
-</script>
+        const MAX_DISTANCE_METERS = 150;
+
+        // ================= KONFIGURACJA WYJŚĆ KC868-A32 (KCS) =================
+
+        const WYJSCIA_KCS = {
+            garaz: "output31",      // Wyjście 31 -> Brama garażowa
+            wjazdowa: "output30"    // Wyjście 30  -> Brama wjazdowa
+        };
+
+        const TRYB_IMPULSOWY = false; // true = wysyła value:true, a po 600ms value:false
+        const CZAS_IMPULSU_MS = 600;
+
+        // =====================================================================
+
+        const statusBox = document.getElementById('status-box');
+        const logBox = document.getElementById('log');
+        const allButtons = document.querySelectorAll('.gate-btn');
+
+        let ws = null, mqttReady = false;
+
+        function encodeStr(s) {
+            const b = new TextEncoder().encode(s),
+                r = new Uint8Array(2 + b.length);
+
+            r[0] = (b.length >> 8) & 255;
+            r[1] = b.length & 255;
+            r.set(b, 2);
+
+            return r;
+        }
+
+        function encodeLen(l) {
+            const o = [];
+
+            do {
+                let d = l % 128;
+                l = Math.floor(l / 128);
+
+                if (l > 0) d |= 128;
+
+                o.push(d);
+            } while (l > 0);
+
+            return new Uint8Array(o);
+        }
+
+        function buildConnect(id, u) {
+            const p = encodeStr("MQTT"),
+                h = new Uint8Array([4, 130, 0, 60]),
+                c = encodeStr(id),
+                us = encodeStr(u),
+                bl = p.length + h.length + c.length + us.length,
+                rl = encodeLen(bl),
+                pkt = new Uint8Array(1 + rl.length + bl);
+
+            let o = 0;
+
+            pkt[o++] = 16;
+            pkt.set(rl, o);
+            o += rl.length;
+            pkt.set(p, o);
+            o += p.length;
+            pkt.set(h, o);
+            o += h.length;
+            pkt.set(c, o);
+            o += c.length;
+            pkt.set(us, o);
+
+            return pkt;
+        }
+
+        function buildPublish(t, pl) {
+            const tb = encodeStr(t),
+                pb = new TextEncoder().encode(pl),
+                bl = tb.length + pb.length,
+                rl = encodeLen(bl),
+                pkt = new Uint8Array(1 + rl.length + bl);
+
+            let o = 0;
+
+            pkt[o++] = 48;
+            pkt.set(rl, o);
+            o += rl.length;
+            pkt.set(tb, o);
+            o += tb.length;
+            pkt.set(pb, o);
+
+            return pkt;
+        }
+
+        function obliczOdleglosc(a, b, c, d) {
+            const R = 6371e3,
+                r = Math.PI / 180,
+                d1 = (c - a) * r,
+                d2 = (d - b) * r,
+                x = Math.sin(d1 / 2) ** 2 +
+                    Math.cos(a * r) * Math.cos(c * r) * Math.sin(d2 / 2) ** 2;
+
+            return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+        }
+
+        function ustawPrzyciski(on) {
+            allButtons.forEach(b => b.disabled = !on);
+        }
+
+        function polaczMqtt() {
+            ws = new WebSocket("wss://mqtt.flespi.io:443", "mqtt");
+            ws.binaryType = "arraybuffer";
+
+            ws.onopen = () => ws.send(
+                buildConnect("tesla_" + Math.random().toString(16).slice(2, 10), TOKEN)
+            );
+
+            ws.onmessage = e => {
+                const d = new Uint8Array(e.data);
+
+                if (d[0] === 32) {
+                    if (d[3] === 0) {
+                        mqttReady = true;
+                        logBox.innerText = "🟢 Połączono z flespi.io | Temat docelowy: " + DEVICE_ID + "/SET";
+                    } else {
+                        logBox.innerText = "🔴 Odrzucono MQTT (kod: " + d[3] + ")";
+                    }
+                }
+            };
+
+            ws.onerror = () => logBox.innerText = "🔴 Błąd WebSocket flespi.io";
+
+            ws.onclose = () => {
+                mqttReady = false;
+                setTimeout(polaczMqtt, 3000);
+            };
+        }
+
+        if (!TOKEN || !HOME_LAT || !HOME_LON) {
+            statusBox.innerHTML = "⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu: #TOKEN;LAT;LON;KC868_A32/UID</small>";
+        } else {
+            statusBox.innerText = "📡 Szukam sygnału GPS...";
+
+            if ("geolocation" in navigator) {
+                navigator.geolocation.watchPosition(
+                    sprawdzPozycje,
+                    err => statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`,
+                    {
+                        enableHighAccuracy: false,
+                        maximumAge: 5000,
+                        timeout: 15000
+                    }
+                );
+            }
+
+            polaczMqtt();
+        }
+
+        function sprawdzPozycje(pos) {
+            const myLat = pos.coords.latitude,
+                myLon = pos.coords.longitude,
+                dist = obliczOdleglosc(myLat, myLon, HOME_LAT, HOME_LON),
+                acc = Math.round(pos.coords.accuracy);
+
+            const info = `<br><small style="color:#888">GPS: ${myLat.toFixed(5)}, ${myLon.toFixed(5)} | Dom: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)} (±${acc} m)</small>`;
+
+            if (dist <= MAX_DISTANCE_METERS) {
+                statusBox.innerHTML = `🟢 W STREFIE DOMU (${Math.round(dist)} m)${info}`;
+                statusBox.style.borderColor = "#4caf50";
+                ustawPrzyciski(true);
+            } else {
+                statusBox.innerHTML = `🔒 ZABLOKOWANE — Jesteś ${(dist / 1000).toFixed(2)} km od domu${info}`;
+                statusBox.style.borderColor = "#d32f2f";
+                ustawPrzyciski(false);
+            }
+        }
+
+        async function wyslij(brama, akcja) {
+            if (!ws || !mqttReady || ws.readyState !== WebSocket.OPEN) {
+                logBox.innerText = "🔴 Brak połączenia z MQTT";
+                return;
+            }
+
+            const wyjscie = WYJSCIA_KCS[brama];
+            const topic = `${DEVICE_ID}/SET`;
+
+            const payloadOn = JSON.stringify({
+                [wyjscie]: {
+                    value: true
+                }
+            });
+
+            ws.send(buildPublish(topic, payloadOn));
+
+            logBox.innerHTML = `📤 <b>Temat:</b> ${topic}<br><b>JSON:</b> ${payloadOn}`;
+
+            if (TRYB_IMPULSOWY) {
+                await new Promise(r => setTimeout(r, CZAS_IMPULSU_MS));
+
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    const payloadOff = JSON.stringify({
+                        [wyjscie]: {
+                            value: false
+                        }
+                    });
+
+                    ws.send(buildPublish(topic, payloadOff));
+
+                    logBox.innerHTML = `✅ <b>Temat:</b> ${topic}<br><b>Impuls zakończony:</b> ${payloadOff}`;
+                }
+            }
+        }
+    </script>
 </body>
 </html>
