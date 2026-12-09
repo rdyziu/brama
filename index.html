@@ -172,40 +172,43 @@
 
         let ws = null, mqttReady = false;
 
-        async function pobierzLokalizacje() {
-            const response = await fetch("https://flespi.io/auth/info", {
-                method: "GET",
-                headers: {
-                    "Authorization": `FlespiToken ${TOKEN}`
-                },
-                cache: "no-store"
-            });
-
-            if (!response.ok) {
-                throw new Error(`Błąd flespi: HTTP ${response.status}`);
-            }
-
-            const data = await response.json();
-            const metadata = data?.result?.[0]?.metadata;
-
-            if (!metadata) {
-                throw new Error("Brak metadanych tokenu w odpowiedzi flespi.");
-            }
-
-            const lat = Number(metadata.lat);
-            const lon = Number(metadata.lon);
-
-            if (
-                !Number.isFinite(lat) ||
-                !Number.isFinite(lon) ||
-                lat < -90 || lat > 90 ||
-                lon < -180 || lon > 180
-            ) {
-                throw new Error("Nieprawidłowe współrzędne lat/lon w metadanych tokenu.");
-            }
-
-            return { lat, lon };
+      async function pobierzLokalizacje() {
+    const response = await fetch(
+        "https://flespi.io/gw/devices/9592740?fields=id,name,metadata",
+        {
+            method: "GET",
+            headers: {
+                "Authorization": `FlespiToken ${TOKEN}`
+            },
+            cache: "no-store"
         }
+    );
+
+    if (!response.ok) {
+        throw new Error(`Błąd flespi: HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    const metadata = data?.result?.[0]?.metadata;
+
+    if (!metadata) {
+        throw new Error("Brak metadanych urządzenia.");
+    }
+
+    const lat = Number(metadata.lat);
+    const lon = Number(metadata.lon);
+
+    if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        lat < -90 || lat > 90 ||
+        lon < -180 || lon > 180
+    ) {
+        throw new Error("Nieprawidłowe współrzędne w metadanych.");
+    }
+
+    return { lat, lon };
+}
 
         function encodeStr(s) {
             const b = new TextEncoder().encode(s),
