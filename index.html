@@ -147,11 +147,12 @@
         const parts = decodeURIComponent(rawParam).split(';');
 
         const TOKEN = (parts[0] || "").replace("FlespiToken ", "").trim();
-        const HOME_LAT = parseFloat(parts[1]) || 0;
-        const HOME_LON = parseFloat(parts[2]) || 0;
-        const DEVICE_ID = (parts[3] || "dom").trim();
+        const DEVICE_ID = (parts[1] || "dom").trim();
+        
+        let HOME_LAT = null;
+        let HOME_LON = null;
 
-        const MAX_DISTANCE_METERS = 150;
+        const MAX_DISTANCE_METERS = 100;
 
         // ================= KONFIGURACJA WYJŚĆ KC868-A32 (KCS) =================
 
@@ -170,6 +171,41 @@
         const allButtons = document.querySelectorAll('.gate-btn');
 
         let ws = null, mqttReady = false;
+
+        async function pobierzLokalizacje() {
+            const response = await fetch("https://flespi.io/auth/info", {
+                method: "GET",
+                headers: {
+                    "Authorization": `FlespiToken ${TOKEN}`
+                },
+                cache: "no-store"
+            });
+
+            if (!response.ok) {
+                throw new Error(`Błąd flespi: HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            const metadata = data?.result?.[0]?.metadata;
+
+            if (!metadata) {
+                throw new Error("Brak metadanych tokenu w odpowiedzi flespi.");
+            }
+
+            const lat = Number(metadata.lat);
+            const lon = Number(metadata.lon);
+
+            if (
+                !Number.isFinite(lat) ||
+                !Number.isFinite(lon) ||
+                lat < -90 || lat > 90 ||
+                lon < -180 || lon > 180
+            ) {
+                throw new Error("Nieprawidłowe współrzędne lat/lon w metadanych tokenu.");
+            }
+
+            return { lat, lon };
+        }
 
         function encodeStr(s) {
             const b = new TextEncoder().encode(s),
@@ -285,25 +321,54 @@
             };
         }
 
-        if (!TOKEN || !HOME_LAT || !HOME_LON) {
-            statusBox.innerHTML = "⚠️ Brak danych w linku!<br><small>Dopisz na końcu adresu: #TOKEN;LAT;LON;KC868_A32/UID</small>";
-        } else {
-            statusBox.innerText = "📡 Szukam sygnału GPS...";
+        async function inicjalizujStrone() {
+            if (!TOKEN) {
+                statusBox.innerText = "⚠️ Brak tokenu flespi w adresie strony.";
+                ustawPrzyciski(false);
+                return;
+            }
 
-            if ("geolocation" in navigator) {
+            // Najpierw pobieramy lokalizację z metadanych tokenu.
+            ustawPrzyciski(false);
+            statusBox.innerText = "📡 Pobieranie lokalizacji z flespi...";
+
+            try {
+                const lokalizacja = await pobierzLokalizacje();
+
+                HOME_LAT = lokalizacja.lat;
+                HOME_LON = lokalizacja.lon;
+
+                statusBox.innerText =
+                    `📍 Pobrano lokalizację: ${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)}. Szukam sygnału GPS...`;
+
+                if (!("geolocation" in navigator)) {
+                    throw new Error("Przeglądarka nie obsługuje geolokalizacji.");
+                }
+
                 navigator.geolocation.watchPosition(
                     sprawdzPozycje,
-                    err => statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`,
+                    err => {
+                        statusBox.innerHTML = `⚠️ Błąd GPS (${err.code}): ${err.message}`;
+                        ustawPrzyciski(false);
+                    },
                     {
                         enableHighAccuracy: false,
                         maximumAge: 5000,
                         timeout: 15000
                     }
                 );
-            }
 
-            polaczMqtt();
+                // MQTT uruchamiamy dopiero po poprawnym pobraniu lokalizacji.
+                polaczMqtt();
+
+            } catch (error) {
+                console.error("Błąd inicjalizacji strony:", error);
+                statusBox.innerText = `🔴 Nie udało się pobrać lokalizacji z flespi: ${error.message}`;
+                ustawPrzyciski(false);
+            }
         }
+
+        inicjalizujStrone();
 
         function sprawdzPozycje(pos) {
             const myLat = pos.coords.latitude,
