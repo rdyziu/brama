@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Brama Dom v5</title>
+    <title>Tesla Brama Dom v6</title>
 
     <style>
         body {
@@ -50,6 +50,7 @@
             align-items: center;
             margin-bottom: 12px;
             padding: 0 4px;
+            gap: 8px;
         }
 
         .section-label {
@@ -58,6 +59,30 @@
             letter-spacing: 1.5px;
             color: #aaa;
             font-weight: 700;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .sync-btn {
+            background: #252525;
+            color: #aaa;
+            border: 1px solid #3d3d3d;
+            border-radius: 999px;
+            padding: 4px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            height: auto;
+            flex: none;
+            cursor: pointer;
+        }
+
+        .sync-btn:hover:not(:disabled) {
+            color: #fff;
+            border-color: #666;
         }
 
         .gate-badge {
@@ -94,7 +119,7 @@
             width: 100%;
         }
 
-        button {
+        .main-btn {
             flex: 1;
             height: 135px;
             font-size: 22px;
@@ -115,20 +140,20 @@
             justify-content: center;
         }
 
-        button:not(:disabled):hover {
+        .main-btn:not(:disabled):hover {
             border-color: #555;
         }
 
-        button.is-moving {
+        .main-btn.is-moving {
             border-color: #38bdf8;
         }
 
-        button:disabled:not(.is-moving) {
+        .main-btn:disabled:not(.is-moving) {
             opacity: 0.42;
             cursor: not-allowed;
         }
 
-        button:active:not(:disabled) {
+        .main-btn:active:not(:disabled) {
             transform: scale(.98);
         }
 
@@ -265,14 +290,17 @@
     <div class="gate-card">
         <div class="card-header">
             <div class="section-label">Brama garażowa</div>
-            <div id="badge-garaz" class="gate-badge closed">🟢 ZAMKNIĘTA</div>
+            <div class="header-right">
+                <button class="sync-btn" onclick="przelaczStanRecznie('garaz')" title="Korekta stanu bez wysyłania impulsu">⇄ Zmień stan</button>
+                <div id="badge-garaz" class="gate-badge closed">🟢 ZAMKNIĘTA</div>
+            </div>
         </div>
         <div class="buttons">
-            <button id="btn-garage" disabled onclick="wyslij('garaz')">
+            <button id="btn-garage" class="main-btn" disabled onclick="wyslij('garaz')">
                 <div id="curtain-garaz" class="curtain-garage"></div>
                 <div class="btn-content">
                     <span id="btn-title-garaz">OTWÓRZ GARAŻ</span>
-                    <span id="btn-sub-garaz" class="btn-subtext">Kurtyna opuszczona</span>
+                    <span id="btn-sub-garaz" class="btn-subtext">Brama opuszczona</span>
                 </div>
             </button>
         </div>
@@ -282,10 +310,13 @@
     <div class="gate-card">
         <div class="card-header">
             <div class="section-label">Brama wjazdowa</div>
-            <div id="badge-wjazdowa" class="gate-badge closed">🟢 ZAMKNIĘTA</div>
+            <div class="header-right">
+                <button class="sync-btn" onclick="przelaczStanRecznie('wjazdowa')" title="Korekta stanu bez wysyłania impulsu">⇄ Zmień stan</button>
+                <div id="badge-wjazdowa" class="gate-badge closed">🟢 ZAMKNIĘTA</div>
+            </div>
         </div>
         <div class="buttons">
-            <button id="btn-gate" disabled onclick="wyslij('wjazdowa')">
+            <button id="btn-gate" class="main-btn" disabled onclick="wyslij('wjazdowa')">
                 <div id="curtain-wing-left" class="curtain-wing left"></div>
                 <div id="curtain-wing-right" class="curtain-wing right"></div>
                 <div class="btn-content">
@@ -378,6 +409,83 @@
             garaz: "GARAŻ",
             wjazdowa: "WJAZDOWĄ"
         };
+
+        // ================= ZAPIS STANU W CHMURZE FLESPI =================
+
+        async function zapiszStanWFlespi() {
+            const stanGaraz = (stanyBram.garaz === "open" || stanyBram.garaz === "opening") ? "open" : "closed";
+            const stanWjazd = (stanyBram.wjazdowa === "open" || stanyBram.wjazdowa === "opening") ? "open" : "closed";
+
+            const bodyPayload = [
+                {
+                    topic: `KC868_A32/${DEVICE_UID}/VIRTUAL_STATE`,
+                    payload: JSON.stringify({
+                        garaz_stan: stanGaraz,
+                        wjazd_stan: stanWjazd,
+                        updated_at: Date.now()
+                    }),
+                    retain: true
+                }
+            ];
+
+            try {
+                const mqttUrl = ["https://flespi.io", "mqtt", "messages"].join("/");
+                await fetch(mqttUrl, {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `FlespiToken ${TOKEN}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(bodyPayload)
+                });
+            } catch (err) {
+                console.warn("Nie udało się zapisać stanu w chmurze flespi:", err);
+            }
+        }
+
+        async function odczytajStanZFlespi() {
+            try {
+                const encodedTopic = encodeURIComponent(`KC868_A32/${DEVICE_UID}/VIRTUAL_STATE`);
+                const url = ["https://flespi.io", "mqtt", "messages", encodedTopic].join("/");
+                const response = await fetch(url, {
+                    method: "GET",
+                    headers: {
+                        "Authorization": `FlespiToken ${TOKEN}`
+                    },
+                    cache: "no-store"
+                });
+
+                if (!response.ok) return;
+
+                const data = await response.json();
+                const msg = data?.result?.[0];
+                if (!msg || !msg.payload) return;
+
+                const parsed = (typeof msg.payload === "string")
+                    ? JSON.parse(msg.payload)
+                    : msg.payload;
+
+                if (parsed.garaz_stan === "open" || parsed.garaz_stan === "closed") {
+                    stanyBram.garaz = parsed.garaz_stan;
+                }
+                if (parsed.wjazd_stan === "open" || parsed.wjazd_stan === "closed") {
+                    stanyBram.wjazdowa = parsed.wjazd_stan;
+                }
+
+                ustawWszystkiePrzyciski();
+            } catch (err) {
+                console.warn("Brak zapisanego stanu w flespi (używam domyślnego):", err);
+            }
+        }
+
+        // Ręczna korekta stanu (np. gdyby ktoś otworzył bramę zwykłym pilotem)
+        async function przelaczStanRecznie(brama) {
+            if (stanyBram[brama] === "opening" || stanyBram[brama] === "closing") return;
+            stanyBram[brama] = (stanyBram[brama] === "closed") ? "open" : "closed";
+            odswiezWidokBramy(brama);
+            logBox.innerText = `🔄 Ręcznie skorygowano stan bramy (${brama}) na: ${stanyBram[brama] === "open" ? "OTWARTA" : "ZAMKNIĘTA"}.`;
+            await zapiszStanWFlespi();
+        }
 
         // ================= LOKALIZACJA I CZASY Z FLESPI =================
 
@@ -548,6 +656,9 @@
             stanyBram[brama] = kierunek;
             odswiezWidokBramy(brama);
 
+            // Zapisz docelowy stan w chmurze flespi od razu po wysłaniu impulsu
+            zapiszStanWFlespi();
+
             if (brama === "garaz") {
                 curtainGaraz.style.height = (kierunek === "opening") ? "100%" : "0%";
             } else {
@@ -564,15 +675,11 @@
                 const pozostaloSek = Math.max(0, Math.ceil((czasMs - uplynelo) / 1000));
 
                 if (brama === "garaz") {
-                    // Otwieranie garażu: kurtyna jedzie w górę (100% -> 0%)
-                    // Zamykanie garażu: kurtyna jedzie w dół (0% -> 100%)
                     const wysokoscKurtyny = (kierunek === "opening")
                         ? (100 * (1 - postep))
                         : (100 * postep);
                     curtainGaraz.style.height = `${wysokoscKurtyny.toFixed(1)}%`;
                 } else {
-                    // Otwieranie wjazdowej: skrzydła rozjeżdżają się na boki (50% -> 0%)
-                    // Zamykanie wjazdowej: skrzydła schodzą się do środka (0% -> 50%)
                     const szerokoscSkrzydla = (kierunek === "opening")
                         ? (50 * (1 - postep))
                         : (50 * postep);
@@ -589,10 +696,10 @@
 
                     if (kierunek === "opening") {
                         stanyBram[brama] = "open";
-                        logBox.innerText = `🟠 Brama (${brama}) OTWARTA (czas: ${czasSekundy}s).`;
+                        logBox.innerText = `🟠 Brama (${brama}) OTWARTA (zapisano we flespi).`;
                     } else {
                         stanyBram[brama] = "closed";
-                        logBox.innerText = `🟢 Brama (${brama}) ZAMKNIĘTA (czas: ${czasSekundy}s).`;
+                        logBox.innerText = `🟢 Brama (${brama}) ZAMKNIĘTA (zapisano we flespi).`;
                     }
 
                     odswiezWidokBramy(brama);
@@ -708,10 +815,11 @@
             }
 
             statusBox.innerText =
-                "📡 Pobieranie lokalizacji i czasów z flespi...";
+                "📡 Pobieranie lokalizacji, czasów i stanu bram z flespi...";
 
             try {
                 const dane = await pobierzKonfiguracjeFlespi();
+                await odczytajStanZFlespi();
 
                 HOME_LAT = dane.lat;
                 HOME_LON = dane.lon;
