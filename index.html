@@ -643,27 +643,7 @@ async function wyslij(brama) {
         }
       
 
-            // Jeden wspólny limit: 5 sekund blokady i oczekiwania.
-            setTimeout(() => {
-                const potwierdzono = oczekujacePole.potwierdzone;
 
-                oczekujace[brama] = null;
-                blokady[brama] = false;
-
-                ustawPrzyciski();
-
-                if (potwierdzono) {
-                    logBox.innerText =
-                        `✅ Moduł potwierdził aktywację wyjścia ${wyjscie}. ` +
-                        `Przycisk odblokowany.`;
-                } else {
-                    logBox.innerText =
-                        `⚠️ Nie otrzymano potwierdzenia STATE dla ${wyjscie} ` +
-                        `w ciągu 5 sekund. Polecenie mogło nie zostać wykonane. ` +
-                        `Przycisk odblokowany.`;
-                }
-            }, CZAS_BLOKADY_MS);
-        }
 
         // ================= INICJALIZACJA =================
 
