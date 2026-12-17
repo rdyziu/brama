@@ -160,6 +160,7 @@
             border-radius: 999px;
             overflow: hidden;
             border: 1px solid #333;
+            position: relative;
         }
 
         .progress-fill {
@@ -172,6 +173,40 @@
 
         .progress-fill.closing {
             background: linear-gradient(90deg, #f57c00, #ffd54f);
+        }
+
+        /* Dwa skrzydła bramy wjazdowej (rozjeżdżające się od środka na boki) */
+        .swing-track {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #1c1c1c;
+        }
+
+        .swing-wing {
+            height: 100%;
+            width: 50%;
+            background: linear-gradient(90deg, #1976d2, #4fc3f7);
+            transition: width 0.1s linear;
+        }
+
+        .swing-wing.left {
+            border-radius: 999px 3px 3px 999px;
+            border-right: 1px solid #121212;
+        }
+
+        .swing-wing.right {
+            border-radius: 3px 999px 999px 3px;
+            border-left: 1px solid #121212;
+            background: linear-gradient(270deg, #1976d2, #4fc3f7);
+        }
+
+        .swing-wing.closing {
+            background: linear-gradient(90deg, #f57c00, #ffd54f);
+        }
+
+        .swing-wing.right.closing {
+            background: linear-gradient(270deg, #f57c00, #ffd54f);
         }
 
         #log {
@@ -218,7 +253,7 @@
         </div>
     </div>
 
-    <!-- KARTA BRAMY WJAZDOWEJ -->
+    <!-- KARTA BRAMY WJAZDOWEJ (SKRZYDŁOWA) -->
     <div class="gate-card">
         <div class="card-header">
             <div class="section-label">Brama wjazdowa</div>
@@ -231,11 +266,12 @@
         </div>
         <div id="prog-wrap-wjazdowa" class="progress-wrapper">
             <div class="progress-info">
-                <span id="prog-text-wjazdowa">Otwieranie...</span>
+                <span id="prog-text-wjazdowa">Otwieranie skrzydeł...</span>
                 <span id="prog-sec-wjazdowa">0s</span>
             </div>
-            <div class="progress-track">
-                <div id="prog-fill-wjazdowa" class="progress-fill"></div>
+            <div class="progress-track swing-track">
+                <div id="prog-wing-left" class="swing-wing left"></div>
+                <div id="prog-wing-right" class="swing-wing right"></div>
             </div>
         </div>
     </div>
@@ -304,10 +340,9 @@
             wjazdowa: document.getElementById("prog-sec-wjazdowa")
         };
 
-        const progFill = {
-            garaz: document.getElementById("prog-fill-garaz"),
-            wjazdowa: document.getElementById("prog-fill-wjazdowa")
-        };
+        const progFillGaraz = document.getElementById("prog-fill-garaz");
+        const progWingLeft = document.getElementById("prog-wing-left");
+        const progWingRight = document.getElementById("prog-wing-right");
 
         let HOME_LAT = null;
         let HOME_LON = null;
@@ -364,7 +399,6 @@
                 throw new Error("Nieprawidłowe współrzędne w metadanych.");
             }
 
-            // Elastyczne wyszukiwanie kluczy w metadata (ignoruje spacje i wielkość liter)
             for (const [klucz, wartosc] of Object.entries(metadata)) {
                 const czystyKlucz = klucz.trim().toLowerCase();
                 const liczba = parseFloat(String(wartosc).replace(",", "."));
@@ -436,15 +470,29 @@
                 badge.innerText = "⏳ OTWIERANIE...";
                 btn.innerText = `OTWIERANIE ${nazwa}...`;
                 progWrap[brama].classList.add("active");
-                progFill[brama].classList.remove("closing");
-                progText[brama].innerText = "Trwa otwieranie bramy...";
+
+                if (brama === "garaz") {
+                    progFillGaraz.classList.remove("closing");
+                    progText.garaz.innerText = "Trwa otwieranie bramy...";
+                } else {
+                    progWingLeft.classList.remove("closing");
+                    progWingRight.classList.remove("closing");
+                    progText.wjazdowa.innerText = "Skrzydła rozjeżdżają się na boki...";
+                }
             } else if (stan === "closing") {
                 badge.classList.add("moving");
                 badge.innerText = "⏳ ZAMYKANIE...";
                 btn.innerText = `ZAMYKANIE ${nazwa}...`;
                 progWrap[brama].classList.add("active");
-                progFill[brama].classList.add("closing");
-                progText[brama].innerText = "Trwa zamykanie bramy...";
+
+                if (brama === "garaz") {
+                    progFillGaraz.classList.add("closing");
+                    progText.garaz.innerText = "Trwa zamykanie bramy...";
+                } else {
+                    progWingLeft.classList.add("closing");
+                    progWingRight.classList.add("closing");
+                    progText.wjazdowa.innerText = "Skrzydła zjeżdżają się do środka...";
+                }
             }
         }
 
@@ -466,11 +514,15 @@
             stanyBram[brama] = kierunek;
             odswiezWidokBramy(brama);
 
-            if (kierunek === "opening") {
-                progFill[brama].style.width = "0%";
+            if (brama === "garaz") {
+                progFillGaraz.style.width = (kierunek === "opening") ? "0%" : "100%";
             } else {
-                progFill[brama].style.width = "100%";
+                // Skrzydłowa: zamknięta = dwa skrzydła po 50% stykające się na środku; otwarta = 0% (rozjechane na boki)
+                const startSzerokosc = (kierunek === "opening") ? "50%" : "0%";
+                progWingLeft.style.width = startSzerokosc;
+                progWingRight.style.width = startSzerokosc;
             }
+
             progSec[brama].innerText = `${czasSekundy}s`;
 
             timeryBram[brama] = setInterval(() => {
@@ -478,10 +530,21 @@
                 const postep = Math.min(uplynelo / czasMs, 1);
                 const pozostaloSek = Math.max(0, Math.ceil((czasMs - uplynelo) / 1000));
 
-                if (kierunek === "opening") {
-                    progFill[brama].style.width = `${(postep * 100).toFixed(1)}%`;
+                if (brama === "garaz") {
+                    if (kierunek === "opening") {
+                        progFillGaraz.style.width = `${(postep * 100).toFixed(1)}%`;
+                    } else {
+                        progFillGaraz.style.width = `${((1 - postep) * 100).toFixed(1)}%`;
+                    }
                 } else {
-                    progFill[brama].style.width = `${((1 - postep) * 100).toFixed(1)}%`;
+                    // Otwieranie: 50% -> 0% (szczelina rośnie od środka na zewnątrz)
+                    // Zamykanie: 0% -> 50% (skrzydła schodzą się od zewnątrz do środka)
+                    const szerokoscSkrzydla = (kierunek === "opening")
+                        ? (50 * (1 - postep))
+                        : (50 * postep);
+                    const wartoscCss = `${szerokoscSkrzydla.toFixed(1)}%`;
+                    progWingLeft.style.width = wartoscCss;
+                    progWingRight.style.width = wartoscCss;
                 }
 
                 progSec[brama].innerText = `${pozostaloSek}s`;
