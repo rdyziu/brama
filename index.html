@@ -329,18 +329,15 @@
         };
 
         // ================= LOKALIZACJA I CZASY Z FLESPI =================
-
         async function pobierzKonfiguracjeFlespi() {
-            const response = await fetch(
-                `https://flespi.io/gw/devices/${FLESPI_DEVICE_ID}?fields=id,name,metadata`,
-                {
-                    method: "GET",
-                    headers: {
-                        "Authorization": `FlespiToken ${TOKEN}`
-                    },
-                    cache: "no-store"
-                }
-            );
+            const url = `https://flespi.io{FLESPI_DEVICE_ID}?fields=id,name,metadata`;
+            const response = await fetch(url, {
+                method: "GET",
+                headers: {
+                    "Authorization": `FlespiToken ${TOKEN}`
+                },
+                cache: "no-store"
+            });
 
             if (!response.ok) {
                 throw new Error(`Błąd flespi: HTTP ${response.status}`);
@@ -353,8 +350,8 @@
                 throw new Error("Brak metadanych urządzenia.");
             }
 
-            const lat = Number(metadata.lat);
-            const lon = Number(metadata.lon);
+            const lat = Number(String(metadata.lat).replace(",", "."));
+            const lon = Number(String(metadata.lon).replace(",", "."));
 
             if (
                 !Number.isFinite(lat) ||
@@ -365,9 +362,12 @@
                 throw new Error("Nieprawidłowe współrzędne w metadanych.");
             }
 
-            // Odczyt czasów otwierania z metadata (jeśli zostały wpisane)
-            const czasGaraz = Number(metadata.garaz_czas);
-            const czasWjazdowa = Number(metadata.wjazdowa_czas);
+            // Odczyt czasów otwierania z metadata (obsługa różnych nazw i formatów)
+            const rawGaraz = metadata.garaz_czas ?? metadata.GARAZ_CZAS;
+            const rawWjazdowa = metadata.wjazdowa_czas ?? metadata.WJAZDOWA_CZAS;
+
+            const czasGaraz = parseFloat(String(rawGaraz ?? "").replace(",", "."));
+            const czasWjazdowa = parseFloat(String(rawWjazdowa ?? "").replace(",", "."));
 
             if (Number.isFinite(czasGaraz) && czasGaraz > 0) {
                 CZASY_BRAM.garaz = czasGaraz;
@@ -376,7 +376,10 @@
                 CZASY_BRAM.wjazdowa = czasWjazdowa;
             }
 
-            return { lat, lon };
+            // Wypisanie kluczy w konsoli przeglądarki dla łatwej weryfikacji
+            console.log("Pobrane metadata z flespi:", metadata);
+
+            return { lat, lon, klucze: Object.keys(metadata) };
         }
 
         // ================= ODLEGŁOŚĆ GPS =================
