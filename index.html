@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Brama Dom v6</title>
+    <title>Tesla Brama Dom v7</title>
 
     <style>
         body {
@@ -410,71 +410,66 @@
             wjazdowa: "WJAZDOWĄ"
         };
 
-        // ================= ZAPIS STANU W CHMURZE FLESPI =================
+        // ================= ZAPIS STANU W METADATA FLESPI (PEWNA CHMURA) =================
 
-        async function zapiszStanWFlespi() {
+        const STORAGE_KEY = `brama_stan_${FLESPI_DEVICE_ID}`;
+
+        function zapiszStanLokalnie() {
             const stanGaraz = (stanyBram.garaz === "open" || stanyBram.garaz === "opening") ? "open" : "closed";
             const stanWjazd = (stanyBram.wjazdowa === "open" || stanyBram.wjazdowa === "opening") ? "open" : "closed";
-
-            const bodyPayload = [
-                {
-                    topic: `KC868_A32/${DEVICE_UID}/VIRTUAL_STATE`,
-                    payload: JSON.stringify({
-                        garaz_stan: stanGaraz,
-                        wjazd_stan: stanWjazd,
-                        updated_at: Date.now()
-                    }),
-                    retain: true
-                }
-            ];
-
             try {
-                const mqttUrl = ["https://flespi.io", "mqtt", "messages"].join("/");
-                await fetch(mqttUrl, {
-                    method: "POST",
-                    headers: {
-                        "Authorization": `FlespiToken ${TOKEN}`,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(bodyPayload)
-                });
-            } catch (err) {
-                console.warn("Nie udało się zapisać stanu w chmurze flespi:", err);
-            }
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    garaz_stan: stanGaraz,
+                    wjazd_stan: stanWjazd
+                }));
+            } catch (e) {}
         }
 
-        async function odczytajStanZFlespi() {
+        function wczytajStanLokalny() {
             try {
-                const encodedTopic = encodeURIComponent(`KC868_A32/${DEVICE_UID}/VIRTUAL_STATE`);
-                const url = ["https://flespi.io", "mqtt", "messages", encodedTopic].join("/");
-                const response = await fetch(url, {
-                    method: "GET",
-                    headers: {
-                        "Authorization": `FlespiToken ${TOKEN}`
-                    },
-                    cache: "no-store"
-                });
-
-                if (!response.ok) return;
-
-                const data = await response.json();
-                const msg = data?.result?.[0];
-                if (!msg || !msg.payload) return;
-
-                const parsed = (typeof msg.payload === "string")
-                    ? JSON.parse(msg.payload)
-                    : msg.payload;
-
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
                 if (parsed.garaz_stan === "open" || parsed.garaz_stan === "closed") {
                     stanyBram.garaz = parsed.garaz_stan;
                 }
                 if (parsed.wjazd_stan === "open" || parsed.wjazd_stan === "closed") {
                     stanyBram.wjazdowa = parsed.wjazd_stan;
                 }
+            } catch (e) {}
+        }
 
-                ustawWszystkiePrzyciski();
+        async function zapiszStanWFlespi() {
+            const stanGaraz = (stanyBram.garaz === "open" || stanyBram.garaz === "opening") ? "open" : "closed";
+            const stanWjazd = (stanyBram.wjazdowa === "open" || stanyBram.wjazdowa === "opening") ? "open" : "closed";
+
+            zapiszStanLokalnie();
+
+            try {
+                const baseUrl = ["https://flespi.io", "gw", "devices", FLESPI_DEVICE_ID].join("/");
+                const response = await fetch(baseUrl, {
+                    method: "PUT",
+                    headers: {
+                        "Authorization": `FlespiToken ${TOKEN}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        metadata: {
+                            garaz_stan: stanGaraz,
+                            wjazd_stan: stanWjazd
+                        }
+                    })
+                });
+
+                if (!response.ok) {
+                    const errText = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${errText}`);
+                }
+                return true;
             } catch (err) {
-                console.warn("Brak zapisanego stanu w flespi (używam domyślnego):", err);
+                console.warn("Błąd zapisu stanu w metadata flespi:", err);
+                logBox.innerText = `⚠️ Stan zapisany lokalnie (błąd chmury flespi: ${err.message})`;
+                return false;
             }
         }
 
@@ -483,8 +478,12 @@
             if (stanyBram[brama] === "opening" || stanyBram[brama] === "closing") return;
             stanyBram[brama] = (stanyBram[brama] === "closed") ? "open" : "closed";
             odswiezWidokBramy(brama);
-            logBox.innerText = `🔄 Ręcznie skorygowano stan bramy (${brama}) na: ${stanyBram[brama] === "open" ? "OTWARTA" : "ZAMKNIĘTA"}.`;
-            await zapiszStanWFlespi();
+            const opis = stanyBram[brama] === "open" ? "OTWARTA" : "ZAMKNIĘTA";
+            logBox.innerText = `🔄 Zmieniono stan (${brama}) na ${opis}. Zapisuję we flespi...`;
+            const ok = await zapiszStanWFlespi();
+            if (ok) {
+                logBox.innerText = `✅ Stan (${brama}: ${opis}) zapisany trwale we flespi!`;
+            }
         }
 
         // ================= LOKALIZACJA I CZASY Z FLESPI =================
@@ -524,8 +523,18 @@
 
             for (const [klucz, wartosc] of Object.entries(metadata)) {
                 const czystyKlucz = klucz.trim().toLowerCase();
-                const liczba = parseFloat(String(wartosc).replace(",", "."));
+                const tekstWartosci = String(wartosc).trim().toLowerCase();
 
+                if (czystyKlucz === "garaz_stan" && (tekstWartosci === "open" || tekstWartosci === "closed")) {
+                    stanyBram.garaz = tekstWartosci;
+                    continue;
+                }
+                if (czystyKlucz === "wjazd_stan" && (tekstWartosci === "open" || tekstWartosci === "closed")) {
+                    stanyBram.wjazdowa = tekstWartosci;
+                    continue;
+                }
+
+                const liczba = parseFloat(tekstWartosci.replace(",", "."));
                 if (Number.isFinite(liczba) && liczba > 0) {
                     if (czystyKlucz.includes("garaz")) {
                         CZASY_BRAM.garaz = liczba;
@@ -534,6 +543,8 @@
                     }
                 }
             }
+
+            zapiszStanLokalnie();
 
             return {
                 lat,
@@ -656,7 +667,7 @@
             stanyBram[brama] = kierunek;
             odswiezWidokBramy(brama);
 
-            // Zapisz docelowy stan w chmurze flespi od razu po wysłaniu impulsu
+            // Zapisz docelowy stan w metadata flespi od razu po wysłaniu impulsu
             zapiszStanWFlespi();
 
             if (brama === "garaz") {
@@ -806,6 +817,7 @@
         // ================= INICJALIZACJA =================
 
         async function inicjalizujStrone() {
+            wczytajStanLokalny();
             ustawWszystkiePrzyciski();
 
             if (!TOKEN) {
@@ -819,7 +831,7 @@
 
             try {
                 const dane = await pobierzKonfiguracjeFlespi();
-                await odczytajStanZFlespi();
+                ustawWszystkiePrzyciski();
 
                 HOME_LAT = dane.lat;
                 HOME_LON = dane.lon;
