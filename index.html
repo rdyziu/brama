@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Brama Dom v7</title>
+    <title>Tesla Brama Dom v8</title>
 
     <style>
         body {
@@ -157,7 +157,6 @@
             transform: scale(.98);
         }
 
-        /* Treść przycisku zawsze na wierzchu nad kurtynami */
         .btn-content {
             position: relative;
             z-index: 3;
@@ -394,6 +393,9 @@
         let HOME_LON = null;
         let isInZone = false;
 
+        // Przechowuje pełny obiekt metadata pobrany z flespi, aby go nigdy nie nadpisać częściowo
+        let AKTUALNE_METADATA_FLESPI = {};
+
         // Stan logiczny bram: "closed" | "opening" | "open" | "closing"
         const stanyBram = {
             garaz: "closed",
@@ -410,7 +412,7 @@
             wjazdowa: "WJAZDOWĄ"
         };
 
-        // ================= ZAPIS STANU W METADATA FLESPI (PEWNA CHMURA) =================
+        // ================= BEZPIECZNY ZAPIS METADATA WE FLESPI (Z ZACHOWANIEM WSZYSTKICH PÓL) =================
 
         const STORAGE_KEY = `brama_stan_${FLESPI_DEVICE_ID}`;
 
@@ -447,6 +449,34 @@
 
             try {
                 const baseUrl = ["https://flespi.io", "gw", "devices", FLESPI_DEVICE_ID].join("/");
+
+                // 1. Najpierw pobierz świeże metadata z serwera, aby mieć pewność, że nie skasujemy lat, lon, garaz, wjazd!
+                const getResp = await fetch(`${baseUrl}?fields=metadata`, {
+                    method: "GET",
+                    headers: { "Authorization": `FlespiToken ${TOKEN}` },
+                    cache: "no-store"
+                });
+
+                if (getResp.ok) {
+                    const getData = await getResp.json();
+                    const freshMeta = getData?.result?.[0]?.metadata;
+                    if (freshMeta && typeof freshMeta === "object") {
+                        AKTUALNE_METADATA_FLESPI = { ...freshMeta };
+                    }
+                }
+
+                // Zabezpieczenie: nigdy nie wysyłaj PUT, jeśli nie mamy w pamięci współrzędnych lat i lon
+                if (AKTUALNE_METADATA_FLESPI.lat === undefined || AKTUALNE_METADATA_FLESPI.lon === undefined) {
+                    throw new Error("Brak pobranych współrzędnych lat/lon w pamięci — przerwano zapis dla bezpieczeństwa.");
+                }
+
+                // 2. Połącz istniejące pola (lat, lon, garaz, wjazd...) z nowymi stanami bram
+                const scaloneMetadata = {
+                    ...AKTUALNE_METADATA_FLESPI,
+                    garaz_stan: stanGaraz,
+                    wjazd_stan: stanWjazd
+                };
+
                 const response = await fetch(baseUrl, {
                     method: "PUT",
                     headers: {
@@ -454,10 +484,7 @@
                         "Content-Type": "application/json"
                     },
                     body: JSON.stringify({
-                        metadata: {
-                            garaz_stan: stanGaraz,
-                            wjazd_stan: stanWjazd
-                        }
+                        metadata: scaloneMetadata
                     })
                 });
 
@@ -465,15 +492,16 @@
                     const errText = await response.text();
                     throw new Error(`HTTP ${response.status}: ${errText}`);
                 }
+
+                AKTUALNE_METADATA_FLESPI = scaloneMetadata;
                 return true;
             } catch (err) {
                 console.warn("Błąd zapisu stanu w metadata flespi:", err);
-                logBox.innerText = `⚠️ Stan zapisany lokalnie (błąd chmury flespi: ${err.message})`;
+                logBox.innerText = `⚠️ Stan zapisany lokalnie (${err.message})`;
                 return false;
             }
         }
 
-        // Ręczna korekta stanu (np. gdyby ktoś otworzył bramę zwykłym pilotem)
         async function przelaczStanRecznie(brama) {
             if (stanyBram[brama] === "opening" || stanyBram[brama] === "closing") return;
             stanyBram[brama] = (stanyBram[brama] === "closed") ? "open" : "closed";
@@ -509,6 +537,9 @@
                 throw new Error("Brak metadanych urządzenia.");
             }
 
+            // Zachowaj pełny obiekt metadata w pamięci
+            AKTUALNE_METADATA_FLESPI = { ...metadata };
+
             const lat = Number(String(metadata.lat ?? "").replace(",", "."));
             const lon = Number(String(metadata.lon ?? "").replace(",", "."));
 
@@ -518,7 +549,7 @@
                 lat < -90 || lat > 90 ||
                 lon < -180 || lon > 180
             ) {
-                throw new Error("Nieprawidłowe współrzędne w metadanych.");
+                throw new Error("Brak lub nieprawidłowe pola lat/lon w metadata we flespi — uzupełnij je w panelu flespi.");
             }
 
             for (const [klucz, wartosc] of Object.entries(metadata)) {
@@ -667,7 +698,6 @@
             stanyBram[brama] = kierunek;
             odswiezWidokBramy(brama);
 
-            // Zapisz docelowy stan w metadata flespi od razu po wysłaniu impulsu
             zapiszStanWFlespi();
 
             if (brama === "garaz") {
