@@ -22,48 +22,93 @@
 
         #status-box {
             background: #1e1e1e;
-            padding: 20px 25px;
+            padding: 18px 25px;
             border-radius: 16px;
             text-align: center;
-            margin-bottom: 20px;
+            margin-bottom: 18px;
             width: 100%;
             max-width: 700px;
-            font-size: 20px;
+            font-size: 19px;
             border: 2px solid #444;
             line-height: 1.4;
         }
 
-        .section-label {
+        .gate-card {
             width: 100%;
             max-width: 700px;
+            background: #181818;
+            border: 1px solid #2c2c2c;
+            border-radius: 22px;
+            padding: 16px;
+            margin-bottom: 16px;
+            box-sizing: border-box;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            padding: 0 4px;
+        }
+
+        .section-label {
             font-size: 14px;
             text-transform: uppercase;
             letter-spacing: 1.5px;
-            color: #999;
-            margin: 12px 0 8px 4px;
-            font-weight: 600;
+            color: #aaa;
+            font-weight: 700;
+        }
+
+        .gate-badge {
+            font-size: 14px;
+            font-weight: 700;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: #262626;
+            color: #ccc;
+            border: 1px solid #3a3a3a;
+            transition: all 0.25s ease;
+        }
+
+        .gate-badge.closed {
+            background: rgba(76, 175, 80, 0.15);
+            color: #81c784;
+            border-color: #4caf50;
+        }
+
+        .gate-badge.open {
+            background: rgba(255, 152, 0, 0.18);
+            color: #ffb74d;
+            border-color: #ff9800;
+        }
+
+        .gate-badge.moving {
+            background: rgba(33, 150, 243, 0.18);
+            color: #64b5f6;
+            border-color: #2196f3;
         }
 
         .buttons {
             display: flex;
-            gap: 20px;
+            gap: 16px;
             width: 100%;
-            max-width: 700px;
-            margin-bottom: 10px;
         }
 
         button {
             flex: 1;
-            height: 135px;
+            height: 120px;
             font-size: 22px;
             font-weight: bold;
             border: none;
-            border-radius: 20px;
+            border-radius: 18px;
             color: #fff;
             cursor: pointer;
             padding: 10px;
             line-height: 1.25;
-            transition: transform .1s ease;
+            transition: transform .1s ease, background .2s ease;
+            position: relative;
+            overflow: hidden;
         }
 
         #btn-garage {
@@ -74,28 +119,75 @@
             background: #1565c0;
         }
 
-        button:disabled {
-            background: #333 !important;
-            color: #777 !important;
+        button.is-moving {
+            background: #2b2b2b !important;
+            border: 2px solid #2196f3;
+            color: #fff !important;
+        }
+
+        button:disabled:not(.is-moving) {
+            background: #2c2c2c !important;
+            color: #666 !important;
             cursor: not-allowed;
         }
 
         button:active:not(:disabled) {
-            transform: scale(.96);
+            transform: scale(.97);
+        }
+
+        .progress-wrapper {
+            margin-top: 12px;
+            display: none;
+        }
+
+        .progress-wrapper.active {
+            display: block;
+        }
+
+        .progress-info {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #90caf9;
+            margin-bottom: 6px;
+            font-weight: 600;
+        }
+
+        .progress-track {
+            width: 100%;
+            height: 12px;
+            background: #262626;
+            border-radius: 999px;
+            overflow: hidden;
+            border: 1px solid #333;
+        }
+
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #1976d2, #4fc3f7);
+            transition: width 0.1s linear;
+        }
+
+        .progress-fill.closing {
+            background: linear-gradient(90deg, #f57c00, #ffd54f);
         }
 
         #log {
-            margin-top: 20px;
+            margin-top: 6px;
             color: #bbb;
             font-size: 15px;
             text-align: center;
             min-height: 24px;
             word-break: break-all;
+            width: 100%;
             max-width: 700px;
             background: #1a1a1a;
             padding: 12px 16px;
             border-radius: 12px;
             border: 1px solid #333;
+            box-sizing: border-box;
         }
     </style>
 </head>
@@ -103,23 +195,51 @@
 <body>
     <div id="status-box">Inicjalizacja...</div>
 
-    <div class="section-label">Brama garażowa</div>
-
-    <div class="buttons">
-        <button id="btn-garage" disabled onclick="wyslij('garaz')">
-            BRAMA GARAŻOWA
-        </button>
+    <!-- KARTA BRAMY GARAŻOWEJ -->
+    <div class="gate-card">
+        <div class="card-header">
+            <div class="section-label">Brama garażowa</div>
+            <div id="badge-garaz" class="gate-badge closed">🟢 ZAMKNIĘTA</div>
+        </div>
+        <div class="buttons">
+            <button id="btn-garage" disabled onclick="wyslij('garaz')">
+                OTWÓRZ GARAŻ
+            </button>
+        </div>
+        <div id="prog-wrap-garaz" class="progress-wrapper">
+            <div class="progress-info">
+                <span id="prog-text-garaz">Otwieranie...</span>
+                <span id="prog-sec-garaz">0s</span>
+            </div>
+            <div class="progress-track">
+                <div id="prog-fill-garaz" class="progress-fill"></div>
+            </div>
+        </div>
     </div>
 
-    <div class="section-label">Brama wjazdowa</div>
-
-    <div class="buttons">
-        <button id="btn-gate" disabled onclick="wyslij('wjazdowa')">
-            BRAMA WJAZDOWA
-        </button>
+    <!-- KARTA BRAMY WJAZDOWEJ -->
+    <div class="gate-card">
+        <div class="card-header">
+            <div class="section-label">Brama wjazdowa</div>
+            <div id="badge-wjazdowa" class="gate-badge closed">🟢 ZAMKNIĘTA</div>
+        </div>
+        <div class="buttons">
+            <button id="btn-gate" disabled onclick="wyslij('wjazdowa')">
+                OTWÓRZ WJAZDOWĄ
+            </button>
+        </div>
+        <div id="prog-wrap-wjazdowa" class="progress-wrapper">
+            <div class="progress-info">
+                <span id="prog-text-wjazdowa">Otwieranie...</span>
+                <span id="prog-sec-wjazdowa">0s</span>
+            </div>
+            <div class="progress-track">
+                <div id="prog-fill-wjazdowa" class="progress-fill"></div>
+            </div>
+        </div>
     </div>
 
-    <div id="log">Łączenie z chmurą MQTT...</div>
+    <div id="log">Oczekiwanie na lokalizację GPS...</div>
 
     <script>
         // ================= KONFIGURACJA =================
@@ -136,13 +256,16 @@
         // UID modułu KinCony używany w temacie MQTT.
         const DEVICE_UID = "88F155A2CEA0";
 
-        // ID urządzenia w flespi, z którego pobierane są współrzędne domu.
+        // ID urządzenia w flespi, z którego pobierane są współrzędne domu oraz czasy bram.
         const FLESPI_DEVICE_ID = 9592740;
 
         const MAX_DISTANCE_METERS = 100;
 
-        // Czas blokady przycisku i oczekiwania na STATE.
-        const CZAS_BLOKADY_MS = 5000;
+        // Domyślne czasy ruchu bram (w sekundach), jeśli nie podano ich w metadata flespi.
+        let CZASY_BRAM = {
+            garaz: 18,
+            wjazdowa: 22
+        };
 
         // Wyjścia modułu KC868-A32.
         const WYJSCIA_KCS = {
@@ -155,34 +278,59 @@
         const statusBox = document.getElementById("status-box");
         const logBox = document.getElementById("log");
 
-        const btnGarage = document.getElementById("btn-garage");
-        const btnGate = document.getElementById("btn-gate");
+        const przyciski = {
+            garaz: document.getElementById("btn-garage"),
+            wjazdowa: document.getElementById("btn-gate")
+        };
+
+        const badges = {
+            garaz: document.getElementById("badge-garaz"),
+            wjazdowa: document.getElementById("badge-wjazdowa")
+        };
+
+        const progWrap = {
+            garaz: document.getElementById("prog-wrap-garaz"),
+            wjazdowa: document.getElementById("prog-wrap-wjazdowa")
+        };
+
+        const progText = {
+            garaz: document.getElementById("prog-text-garaz"),
+            wjazdowa: document.getElementById("prog-text-wjazdowa")
+        };
+
+        const progSec = {
+            garaz: document.getElementById("prog-sec-garaz"),
+            wjazdowa: document.getElementById("prog-sec-wjazdowa")
+        };
+
+        const progFill = {
+            garaz: document.getElementById("prog-fill-garaz"),
+            wjazdowa: document.getElementById("prog-fill-wjazdowa")
+        };
 
         let HOME_LAT = null;
         let HOME_LON = null;
-
-        let ws = null;
-        let mqttReady = false;
         let isInZone = false;
 
-        // Oddzielne blokady dla obu bram.
-        const blokady = {
-            garaz: false,
-            wjazdowa: false
+        // Stan logiczny bram: "closed" | "opening" | "open" | "closing"
+        const stanyBram = {
+            garaz: "closed",
+            wjazdowa: "closed"
         };
 
-        // Oczekujące potwierdzenia STATE.
-        const oczekujace = {
+        const timeryBram = {
             garaz: null,
             wjazdowa: null
         };
 
-        const MQTT_TOPIC_SET = `KC868_A32/${DEVICE_UID}/SET`;
-        const MQTT_TOPIC_STATE = `KC868_A32/${DEVICE_UID}/STATE`;
+        const nazwyBram = {
+            garaz: "GARAŻ",
+            wjazdowa: "WJAZDOWĄ"
+        };
 
-        // ================= LOKALIZACJA FLESPI =================
+        // ================= LOKALIZACJA I CZASY Z FLESPI =================
 
-        async function pobierzLokalizacje() {
+        async function pobierzKonfiguracjeFlespi() {
             const response = await fetch(
                 `https://flespi.io/gw/devices/${FLESPI_DEVICE_ID}?fields=id,name,metadata`,
                 {
@@ -217,126 +365,18 @@
                 throw new Error("Nieprawidłowe współrzędne w metadanych.");
             }
 
+            // Odczyt czasów otwierania z metadata (jeśli zostały wpisane)
+            const czasGaraz = Number(metadata.garaz_czas);
+            const czasWjazdowa = Number(metadata.wjazdowa_czas);
+
+            if (Number.isFinite(czasGaraz) && czasGaraz > 0) {
+                CZASY_BRAM.garaz = czasGaraz;
+            }
+            if (Number.isFinite(czasWjazdowa) && czasWjazdowa > 0) {
+                CZASY_BRAM.wjazdowa = czasWjazdowa;
+            }
+
             return { lat, lon };
-        }
-
-        // ================= KODOWANIE MQTT =================
-
-        function encodeStr(s) {
-            const b = new TextEncoder().encode(s);
-            const r = new Uint8Array(2 + b.length);
-
-            r[0] = (b.length >> 8) & 255;
-            r[1] = b.length & 255;
-            r.set(b, 2);
-
-            return r;
-        }
-
-        function encodeLen(l) {
-            const o = [];
-
-            do {
-                let d = l % 128;
-                l = Math.floor(l / 128);
-
-                if (l > 0) d |= 128;
-
-                o.push(d);
-            } while (l > 0);
-
-            return new Uint8Array(o);
-        }
-
-        function buildConnect(id, u) {
-            const p = encodeStr("MQTT");
-            const h = new Uint8Array([4, 130, 0, 60]);
-            const c = encodeStr(id);
-            const us = encodeStr(u);
-
-            const bl = p.length + h.length + c.length + us.length;
-            const rl = encodeLen(bl);
-            const pkt = new Uint8Array(1 + rl.length + bl);
-
-            let o = 0;
-
-            pkt[o++] = 16;
-            pkt.set(rl, o);
-            o += rl.length;
-            pkt.set(p, o);
-            o += p.length;
-            pkt.set(h, o);
-            o += h.length;
-            pkt.set(c, o);
-            o += c.length;
-            pkt.set(us, o);
-
-            return pkt;
-        }
-
-        function buildPublish(topic, payload) {
-            const tb = encodeStr(topic);
-            const pb = new TextEncoder().encode(payload);
-
-            const bl = tb.length + pb.length;
-            const rl = encodeLen(bl);
-            const pkt = new Uint8Array(1 + rl.length + bl);
-
-            let o = 0;
-
-            pkt[o++] = 48;
-            pkt.set(rl, o);
-            o += rl.length;
-            pkt.set(tb, o);
-            o += tb.length;
-            pkt.set(pb, o);
-
-            return pkt;
-        }
-
-        function buildSubscribe(topic, packetId) {
-            const tb = encodeStr(topic);
-
-            // Packet ID + topic + QoS 0.
-            const payload = new Uint8Array(2 + tb.length + 1);
-
-            payload[0] = (packetId >> 8) & 255;
-            payload[1] = packetId & 255;
-            payload.set(tb, 2);
-            payload[payload.length - 1] = 0;
-
-            const rl = encodeLen(payload.length);
-            const pkt = new Uint8Array(1 + rl.length + payload.length);
-
-            pkt[0] = 130; // SUBSCRIBE
-            pkt.set(rl, 1);
-            pkt.set(payload, 1 + rl.length);
-
-            return pkt;
-        }
-
-        function odczytajRemainingLength(data) {
-            let multiplier = 1;
-            let value = 0;
-            let offset = 1;
-
-            let digit;
-
-            do {
-                if (offset >= data.length) {
-                    return null;
-                }
-
-                digit = data[offset++];
-                value += (digit & 127) * multiplier;
-                multiplier *= 128;
-
-                if (multiplier > 128 * 128 * 128 * 128) {
-                    return null;
-                }
-            } while ((digit & 128) !== 0);
-
-            return { value, offset };
         }
 
         // ================= ODLEGŁOŚĆ GPS =================
@@ -360,11 +400,102 @@
             );
         }
 
-        // ================= PRZYCISKI =================
+        // ================= AKTUALIZACJA UI BRAM =================
 
-        function ustawPrzyciski() {
-            btnGarage.disabled = !isInZone || blokady.garaz;
-            btnGate.disabled = !isInZone || blokady.wjazdowa;
+        function odswiezWidokBramy(brama) {
+            const stan = stanyBram[brama];
+            const btn = przyciski[brama];
+            const badge = badges[brama];
+            const nazwa = nazwyBram[brama];
+
+            const wRuchu = (stan === "opening" || stan === "closing");
+
+            btn.disabled = !isInZone || wRuchu;
+            btn.classList.toggle("is-moving", wRuchu);
+
+            badge.classList.remove("closed", "open", "moving");
+
+            if (stan === "closed") {
+                badge.classList.add("closed");
+                badge.innerText = "🟢 ZAMKNIĘTA";
+                btn.innerText = `OTWÓRZ ${nazwa}`;
+                progWrap[brama].classList.remove("active");
+            } else if (stan === "open") {
+                badge.classList.add("open");
+                badge.innerText = "🟠 OTWARTA";
+                btn.innerText = `ZAMKNIJ ${nazwa}`;
+                progWrap[brama].classList.remove("active");
+            } else if (stan === "opening") {
+                badge.classList.add("moving");
+                badge.innerText = "⏳ OTWIERANIE...";
+                btn.innerText = `OTWIERANIE ${nazwa}...`;
+                progWrap[brama].classList.add("active");
+                progFill[brama].classList.remove("closing");
+                progText[brama].innerText = "Trwa otwieranie bramy...";
+            } else if (stan === "closing") {
+                badge.classList.add("moving");
+                badge.innerText = "⏳ ZAMYKANIE...";
+                btn.innerText = `ZAMYKANIE ${nazwa}...`;
+                progWrap[brama].classList.add("active");
+                progFill[brama].classList.add("closing");
+                progText[brama].innerText = "Trwa zamykanie bramy...";
+            }
+        }
+
+        function ustawWszystkiePrzyciski() {
+            odswiezWidokBramy("garaz");
+            odswiezWidokBramy("wjazdowa");
+        }
+
+        function uruchomOdliczanieBramy(brama, kierunek) {
+            if (timeryBram[brama]) {
+                clearInterval(timeryBram[brama]);
+                timeryBram[brama] = null;
+            }
+
+            const czasSekundy = CZASY_BRAM[brama];
+            const czasMs = czasSekundy * 1000;
+            const start = Date.now();
+
+            stanyBram[brama] = kierunek; // "opening" lub "closing"
+            odswiezWidokBramy(brama);
+
+            // Ustawienie początkowe paska
+            if (kierunek === "opening") {
+                progFill[brama].style.width = "0%";
+            } else {
+                progFill[brama].style.width = "100%";
+            }
+            progSec[brama].innerText = `${czasSekundy}s`;
+
+            timeryBram[brama] = setInterval(() => {
+                const uplynelo = Date.now() - start;
+                const postep = Math.min(uplynelo / czasMs, 1);
+                const pozostaloSek = Math.max(0, Math.ceil((czasMs - uplynelo) / 1000));
+
+                if (kierunek === "opening") {
+                    progFill[brama].style.width = `${(postep * 100).toFixed(1)}%`;
+                } else {
+                    progFill[brama].style.width = `${((1 - postep) * 100).toFixed(1)}%`;
+                }
+
+                progSec[brama].innerText = `${pozostaloSek}s`;
+
+                if (postep >= 1) {
+                    clearInterval(timeryBram[brama]);
+                    timeryBram[brama] = null;
+
+                    if (kierunek === "opening") {
+                        stanyBram[brama] = "open";
+                        logBox.innerText = `🟠 Brama (${brama}) OTWARTA (czas: ${czasSekundy}s).`;
+                    } else {
+                        stanyBram[brama] = "closed";
+                        logBox.innerText = `🟢 Brama (${brama}) ZAMKNIĘTA (czas: ${czasSekundy}s).`;
+                    }
+
+                    odswiezWidokBramy(brama);
+                }
+            }, 100);
         }
 
         function sprawdzPozycje(pos) {
@@ -403,181 +534,7 @@
                 statusBox.style.borderColor = "#d32f2f";
             }
 
-            ustawPrzyciski();
-        }
-
-        // ================= OBSŁUGA MQTT =================
-
-        function polaczMqtt() {
-            if (ws && (
-                ws.readyState === WebSocket.CONNECTING ||
-                ws.readyState === WebSocket.OPEN
-            )) {
-                return;
-            }
-
-            ws = new WebSocket(
-                "wss://mqtt.flespi.io:443",
-                "mqtt"
-            );
-
-            ws.binaryType = "arraybuffer";
-
-            ws.onopen = () => {
-                ws.send(
-                    buildConnect(
-                        "brama_" + Math.random().toString(16).slice(2, 10),
-                        TOKEN
-                    )
-                );
-            };
-
-            ws.onmessage = e => {
-                const d = new Uint8Array(e.data);
-
-                if (d.length < 2) return;
-
-                const packetType = d[0] >> 4;
-                const remaining = odczytajRemainingLength(d);
-
-                if (!remaining) return;
-
-                const offset = remaining.offset;
-
-                // CONNACK
-                if (packetType === 2) {
-                    if (d[3] === 0) {
-                        // Subskrypcja tematu STATE.
-                        ws.send(buildSubscribe(MQTT_TOPIC_STATE, 1));
-
-                        logBox.innerText =
-                            "📡 Połączono z flespi. Oczekiwanie na subskrypcję STATE...";
-                    } else {
-                        mqttReady = false;
-                        ustawPrzyciski();
-
-                        logBox.innerText =
-                            `🔴 Odrzucono MQTT (kod: ${d[3]})`;
-                    }
-
-                    return;
-                }
-
-                // SUBACK
-                if (packetType === 9) {
-                    const packetId =
-                        (d[offset] << 8) | d[offset + 1];
-
-                    if (packetId === 1 && d[offset + 2] !== 128) {
-                        mqttReady = true;
-                        ustawPrzyciski();
-
-                        logBox.innerText =
-                            `🟢 MQTT gotowe | SET: ${MQTT_TOPIC_SET} | STATE: ${MQTT_TOPIC_STATE}`;
-                    } else {
-                        mqttReady = false;
-                        ustawPrzyciski();
-
-                        logBox.innerText =
-                            "🔴 Nie udało się zasubskrybować tematu STATE.";
-                    }
-
-                    return;
-                }
-
-                // PUBLISH - wiadomość STATE z modułu.
-                if (packetType === 3) {
-                    obsluzPublish(d, offset);
-                }
-            };
-
-            ws.onerror = () => {
-                mqttReady = false;
-                ustawPrzyciski();
-
-                logBox.innerText = "🔴 Błąd WebSocket flespi.io";
-            };
-
-            ws.onclose = () => {
-                mqttReady = false;
-                ustawPrzyciski();
-
-                logBox.innerText =
-                    "🟠 Utracono połączenie MQTT. Ponawiam połączenie...";
-
-                setTimeout(polaczMqtt, 3000);
-            };
-        }
-
-        // ================= ODBIÓR STATE =================
-
-        function obsluzPublish(data, offset) {
-            if (offset + 2 > data.length) return;
-
-            const topicLength =
-                (data[offset] << 8) | data[offset + 1];
-
-            const topicStart = offset + 2;
-            const topicEnd = topicStart + topicLength;
-
-            if (topicEnd > data.length) return;
-
-            const topic = new TextDecoder().decode(
-                data.slice(topicStart, topicEnd)
-            );
-
-            const qos = (data[0] >> 1) & 3;
-
-            let payloadStart = topicEnd;
-
-            // Dla QoS 1 lub 2 występuje jeszcze Packet ID.
-            if (qos > 0) {
-                payloadStart += 2;
-            }
-
-            if (payloadStart > data.length) return;
-
-            if (topic !== MQTT_TOPIC_STATE) return;
-
-            let state;
-
-            try {
-                const payload = new TextDecoder().decode(
-                    data.slice(payloadStart)
-                );
-
-                state = JSON.parse(payload);
-            } catch (error) {
-                console.warn("Nieprawidłowy JSON STATE:", error);
-                return;
-            }
-
-            potwierdzStan(state);
-        }
-
-        function potwierdzStan(state) {
-            for (const brama of ["garaz", "wjazdowa"]) {
-                const oczekujacePole = oczekujace[brama];
-
-                if (!oczekujacePole || oczekujacePole.potwierdzone) {
-                    continue;
-                }
-
-                const nazwaWyjscia = WYJSCIA_KCS[brama];
-                const stanWyjscia = state?.[nazwaWyjscia];
-
-                const aktywne =
-                    stanWyjscia === true ||
-                    stanWyjscia?.value === true;
-
-                if (aktywne) {
-                    oczekujacePole.potwierdzone = true;
-
-                    logBox.innerText =
-                        `🟢 Moduł potwierdził aktywację wyjścia ` +
-                        `${nazwaWyjscia}. Przycisk pozostaje zablokowany do końca 5 sekund.`;
-                }
-            }
+            ustawWszystkiePrzyciski();
         }
 
         // ================= WYSYŁANIE IMPULSU =================
@@ -589,9 +546,13 @@
                 return;
             }
 
-            if (blokady[brama]) return;
+            const aktualnyStan = stanyBram[brama];
+            if (aktualnyStan === "opening" || aktualnyStan === "closing") {
+                return;
+            }
 
             const wyjscie = WYJSCIA_KCS[brama];
+            const docelowyKierunek = (aktualnyStan === "closed") ? "opening" : "closing";
 
             const bodyPayload = [
                 {
@@ -604,8 +565,8 @@
                 }
             ];
 
-            blokady[brama] = true;
-            ustawPrzyciski();
+            // Tymczasowo blokujemy przycisk na czas wysyłki zapytania HTTP
+            przyciski[brama].disabled = true;
             logBox.innerText = `📤 Wysyłam impuls dla ${brama} (${wyjscie})...`;
 
             try {
@@ -623,23 +584,20 @@
                     throw new Error(`HTTP ${response.status}: ${errText}`);
                 }
 
-                logBox.innerText = `✅ Wysłano impuls na ${wyjscie}! Brama powinna ruszyć.`;
+                logBox.innerText = `✅ Impuls przyjęty! Odliczam ${CZASY_BRAM[brama]}s...`;
+                uruchomOdliczanieBramy(brama, docelowyKierunek);
 
             } catch (error) {
                 console.error("Błąd wysyłania:", error);
                 logBox.innerText = `🔴 Błąd wysyłania: ${error.message}`;
+                odswiezWidokBramy(brama);
             }
-
-            setTimeout(() => {
-                blokady[brama] = false;
-                ustawPrzyciski();
-            }, CZAS_BLOKADY_MS);
         }
 
         // ================= INICJALIZACJA =================
 
         async function inicjalizujStrone() {
-            ustawPrzyciski();
+            ustawWszystkiePrzyciski();
 
             if (!TOKEN) {
                 statusBox.innerText =
@@ -648,10 +606,10 @@
             }
 
             statusBox.innerText =
-                "📡 Pobieranie lokalizacji z flespi...";
+                "📡 Pobieranie lokalizacji i czasów z flespi...";
 
             try {
-                const lokalizacja = await pobierzLokalizacje();
+                const lokalizacja = await pobierzKonfiguracjeFlespi();
 
                 HOME_LAT = lokalizacja.lat;
                 HOME_LON = lokalizacja.lon;
@@ -660,6 +618,9 @@
                     `📍 Pobrano lokalizację: ` +
                     `${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)}. ` +
                     `Szukam sygnału GPS...`;
+
+                logBox.innerText =
+                    `⏱️ Czasy ruchu: garaż ${CZASY_BRAM.garaz}s, wjazdowa ${CZASY_BRAM.wjazdowa}s.`;
 
                 if (!("geolocation" in navigator)) {
                     throw new Error(
@@ -675,7 +636,7 @@
                         statusBox.innerHTML =
                             `⚠️ Błąd GPS (${err.code}): ${err.message}`;
 
-                        ustawPrzyciski();
+                        ustawWszystkiePrzyciski();
                     },
                     {
                         enableHighAccuracy: false,
@@ -683,8 +644,6 @@
                         timeout: 15000
                     }
                 );
-
-                polaczMqtt();
 
             } catch (error) {
                 console.error("Błąd inicjalizacji strony:", error);
@@ -694,7 +653,7 @@
                 statusBox.innerText =
                     `🔴 Nie udało się zainicjalizować strony: ${error.message}`;
 
-                ustawPrzyciski();
+                ustawWszystkiePrzyciski();
             }
         }
 
