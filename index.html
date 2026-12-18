@@ -130,7 +130,7 @@
             cursor: pointer;
             padding: 10px;
             line-height: 1.25;
-            transition: transform .1s ease, border-color .25s ease, opacity .25s ease;
+            transition: transform .1s ease, border-color .25s ease, opacity .25s ease, filter .25s ease;
             position: relative;
             overflow: hidden;
             background: #14171d;
@@ -149,7 +149,8 @@
         }
 
         .main-btn:disabled:not(.is-moving) {
-            opacity: 0.42;
+            opacity: 0.35;
+            filter: grayscale(85%);
             cursor: not-allowed;
         }
 
@@ -279,6 +280,76 @@
             box-sizing: border-box;
             line-height: 1.4;
         }
+
+        /* ================= OKNO POTWIERDZENIA (< 30m) ================= */
+        .confirm-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.78);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .confirm-overlay.visible {
+            display: flex;
+        }
+
+        .confirm-box {
+            background: #1e1e1e;
+            border: 2px solid #ff9800;
+            border-radius: 20px;
+            padding: 24px;
+            width: 100%;
+            max-width: 460px;
+            text-align: center;
+            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.7);
+        }
+
+        .confirm-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 10px;
+            color: #ffb74d;
+        }
+
+        .confirm-text {
+            font-size: 16px;
+            color: #e2e8f0;
+            margin-bottom: 22px;
+            line-height: 1.45;
+        }
+
+        .confirm-actions {
+            display: flex;
+            gap: 14px;
+        }
+
+        .confirm-btn {
+            flex: 1;
+            height: 62px;
+            font-size: 19px;
+            font-weight: 700;
+            border-radius: 14px;
+            border: none;
+            cursor: pointer;
+            color: #fff;
+        }
+
+        .confirm-btn.yes {
+            background: #2e7d32;
+        }
+
+        .confirm-btn.no {
+            background: #424242;
+        }
+
+        .confirm-btn:active {
+            transform: scale(0.98);
+        }
     </style>
 </head>
 
@@ -328,6 +399,18 @@
 
     <div id="log">Oczekiwanie na lokalizację GPS...</div>
 
+    <!-- MODAL POTWIERDZENIA OTWARCIA W DOMU (< 30m) -->
+    <div id="confirm-overlay" class="confirm-overlay">
+        <div class="confirm-box">
+            <div class="confirm-title">⚠️ Jesteś w domu (&lt; 30 m)</div>
+            <div id="confirm-text" class="confirm-text">Czy na pewno chcesz otworzyć bramę?</div>
+            <div class="confirm-actions">
+                <button id="confirm-yes" class="confirm-btn yes">TAK</button>
+                <button id="confirm-no" class="confirm-btn no">NIE</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ================= KONFIGURACJA =================
 
@@ -347,6 +430,7 @@
         const FLESPI_DEVICE_ID = 9628501;
 
         const MAX_DISTANCE_METERS = 100;
+        const HOME_CONFIRM_DISTANCE_METERS = 30;
 
         // Domyślne czasy ruchu bram (w sekundach), jeśli nie podano ich w metadata flespi.
         let CZASY_BRAM = {
@@ -364,6 +448,11 @@
 
         const statusBox = document.getElementById("status-box");
         const logBox = document.getElementById("log");
+
+        const confirmOverlay = document.getElementById("confirm-overlay");
+        const confirmText = document.getElementById("confirm-text");
+        const confirmYesBtn = document.getElementById("confirm-yes");
+        const confirmNoBtn = document.getElementById("confirm-no");
 
         const przyciski = {
             garaz: document.getElementById("btn-garage"),
@@ -392,6 +481,7 @@
         let HOME_LAT = null;
         let HOME_LON = null;
         let isInZone = false;
+        let currentDistanceMeters = null;
 
         // Przechowuje pełny obiekt metadata pobrany z flespi, aby go nigdy nie nadpisać częściowo
         let AKTUALNE_METADATA_FLESPI = {};
@@ -411,6 +501,31 @@
             garaz: "GARAŻ",
             wjazdowa: "WJAZDOWĄ"
         };
+
+        // ================= OKNO POTWIERDZENIA OTWARCIA =================
+
+        function potwierdzOtwarcieWDomu(brama) {
+            return new Promise((resolve) => {
+                const distTekst = Number.isFinite(currentDistanceMeters)
+                    ? `${Math.round(currentDistanceMeters)} m`
+                    : "< 30 m";
+                confirmText.innerText = `Odległość od domu wynosi ${distTekst}. Czy na pewno chcesz otworzyć ${nazwyBram[brama]}?`;
+                confirmOverlay.classList.add("visible");
+
+                const zakoncz = (decyzja) => {
+                    confirmOverlay.classList.remove("visible");
+                    confirmYesBtn.removeEventListener("click", onYes);
+                    confirmNoBtn.removeEventListener("click", onNo);
+                    resolve(decyzja);
+                };
+
+                const onYes = () => zakoncz(true);
+                const onNo = () => zakoncz(false);
+
+                confirmYesBtn.addEventListener("click", onYes);
+                confirmNoBtn.addEventListener("click", onNo);
+            });
+        }
 
         // ================= BEZPIECZNY ZAPIS METADATA WE FLESPI (Z ZACHOWANIEM WSZYSTKICH PÓL) =================
 
@@ -759,6 +874,8 @@
                 HOME_LON
             );
 
+            currentDistanceMeters = dist;
+
             const acc = Math.round(pos.coords.accuracy);
 
             const info =
@@ -803,6 +920,19 @@
 
             const wyjscie = WYJSCIA_KCS[brama];
             const docelowyKierunek = (aktualnyStan === "closed") ? "opening" : "closing";
+
+            // Dodatkowe potwierdzenie tylko przy OTWIERANIU, gdy odległość < 30 m
+            if (
+                docelowyKierunek === "opening" &&
+                Number.isFinite(currentDistanceMeters) &&
+                currentDistanceMeters < HOME_CONFIRM_DISTANCE_METERS
+            ) {
+                const potwierdzono = await potwierdzOtwarcieWDomu(brama);
+                if (!potwierdzono) {
+                    logBox.innerText = `❎ Anulowano otwieranie (${brama}).`;
+                    return;
+                }
+            }
 
             const bodyPayload = [
                 {
@@ -885,6 +1015,7 @@
                     sprawdzPozycje,
                     err => {
                         isInZone = false;
+                        currentDistanceMeters = null;
 
                         statusBox.innerHTML =
                             `⚠️ Błąd GPS (${err.code}): ${err.message}`;
@@ -902,6 +1033,7 @@
                 console.error("Błąd inicjalizacji strony:", error);
 
                 isInZone = false;
+                currentDistanceMeters = null;
 
                 statusBox.innerText =
                     `🔴 Nie udało się zainicjalizować strony: ${error.message}`;
