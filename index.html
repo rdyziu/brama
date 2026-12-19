@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bramy->Dom</title>
+    <title>Tesla Brama Dom v9</title>
 
     <style>
         body {
@@ -148,12 +148,12 @@
             border-color: #38bdf8;
         }
 
+        .main-btn:disabled:not(.is-moving) {
+            opacity: 0.35;
+            filter: grayscale(85%);
+            cursor: not-allowed;
+        }
 
-.main-btn:disabled:not(.is-moving) {
-    opacity: 0.45;
-    filter: grayscale(45%);
-    cursor: not-allowed;
-}
         .main-btn:active:not(:disabled) {
             transform: scale(.98);
         }
@@ -431,6 +431,9 @@
 
         const MAX_DISTANCE_METERS = 100;
         const HOME_CONFIRM_DISTANCE_METERS = 30;
+
+        // Czas (w sekundach) przed końcem otwierania, kiedy wysyłany jest impuls zatrzymujący bramę.
+        const CZAS_ZATRZYMANIA_PRZED_KONCEM_S = 2;
 
         // Domyślne czasy ruchu bram (w sekundach), jeśli nie podano ich w metadata flespi.
         let CZASY_BRAM = {
@@ -800,6 +803,42 @@
             odswiezWidokBramy("wjazdowa");
         }
 
+        async function wyslijImpulsZatrzymania(brama) {
+            const wyjscie = WYJSCIA_KCS[brama];
+            const bodyPayload = [
+                {
+                    topic: `KC868_A32/${DEVICE_UID}/SET`,
+                    payload: JSON.stringify({
+                        [wyjscie]: {
+                            value: true
+                        }
+                    })
+                }
+            ];
+
+            try {
+                const mqttUrl = ["https://flespi.io", "mqtt", "messages"].join("/");
+                const response = await fetch(mqttUrl, {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `FlespiToken ${TOKEN}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(bodyPayload)
+                });
+
+                if (!response.ok) {
+                    const errText = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${errText}`);
+                }
+
+                logBox.innerText = `⏹️ Wysłano impuls zatrzymania dla ${brama} (${wyjscie}) na ${CZAS_ZATRZYMANIA_PRZED_KONCEM_S}s przed końcem.`;
+            } catch (error) {
+                console.error("Błąd wysyłania impulsu zatrzymania:", error);
+                logBox.innerText = `🔴 Błąd wysyłania impulsu zatrzymania (${brama}): ${error.message}`;
+            }
+        }
+
         function uruchomOdliczanieBramy(brama, kierunek) {
             if (timeryBram[brama]) {
                 clearInterval(timeryBram[brama]);
@@ -809,6 +848,9 @@
             const czasSekundy = CZASY_BRAM[brama];
             const czasMs = czasSekundy * 1000;
             const start = Date.now();
+
+            const czasDoZatrzymaniaMs = (czasSekundy - CZAS_ZATRZYMANIA_PRZED_KONCEM_S) * 1000;
+            let wyslanoImpulsStopu = false;
 
             stanyBram[brama] = kierunek;
             odswiezWidokBramy(brama);
@@ -829,6 +871,16 @@
                 const uplynelo = Date.now() - start;
                 const postep = Math.min(uplynelo / czasMs, 1);
                 const pozostaloSek = Math.max(0, Math.ceil((czasMs - uplynelo) / 1000));
+
+                if (
+                    kierunek === "opening" &&
+                    !wyslanoImpulsStopu &&
+                    czasDoZatrzymaniaMs > 0 &&
+                    uplynelo >= czasDoZatrzymaniaMs
+                ) {
+                    wyslanoImpulsStopu = true;
+                    wyslijImpulsZatrzymania(brama);
+                }
 
                 if (brama === "garaz") {
                     const wysokoscKurtyny = (kierunek === "opening")
