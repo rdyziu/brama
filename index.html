@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Brama Dom v9</title>
+    <title>Tesla Brama Dom v10</title>
 
     <style>
         body {
@@ -435,6 +435,9 @@
         // Czas (w sekundach) przed końcem otwierania, kiedy wysyłany jest impuls zatrzymujący bramę.
         const CZAS_ZATRZYMANIA_PRZED_KONCEM_S = 2;
 
+        // Dodatkowy czas (w sekundach) blokady przycisku przy zamykaniu bramy wjazdowej (docisk do zapory).
+        const DODATKOWY_CZAS_ZAMYKANIA_WJAZDOWEJ_S = 5;
+
         // Domyślne czasy ruchu bram (w sekundach), jeśli nie podano ich w metadata flespi.
         let CZASY_BRAM = {
             garaz: 18,
@@ -845,11 +848,15 @@
                 timeryBram[brama] = null;
             }
 
-            const czasSekundy = CZASY_BRAM[brama];
+            const bazowyCzasSekundy = CZASY_BRAM[brama];
+            const dodatkowyCzasSekundy = (brama === "wjazdowa" && kierunek === "closing")
+                ? DODATKOWY_CZAS_ZAMYKANIA_WJAZDOWEJ_S
+                : 0;
+            const czasSekundy = bazowyCzasSekundy + dodatkowyCzasSekundy;
             const czasMs = czasSekundy * 1000;
             const start = Date.now();
 
-            const czasDoZatrzymaniaMs = (czasSekundy - CZAS_ZATRZYMANIA_PRZED_KONCEM_S) * 1000;
+            const czasDoZatrzymaniaMs = (bazowyCzasSekundy - CZAS_ZATRZYMANIA_PRZED_KONCEM_S) * 1000;
             let wyslanoImpulsStopu = false;
 
             stanyBram[brama] = kierunek;
@@ -1016,7 +1023,12 @@
                     throw new Error(`HTTP ${response.status}: ${errText}`);
                 }
 
-                logBox.innerText = `✅ Impuls przyjęty! Odliczam ${CZASY_BRAM[brama]}s...`;
+                const czasCalkowity = CZASY_BRAM[brama] + (
+                    (brama === "wjazdowa" && docelowyKierunek === "closing")
+                        ? DODATKOWY_CZAS_ZAMYKANIA_WJAZDOWEJ_S
+                        : 0
+                );
+                logBox.innerText = `✅ Impuls przyjęty! Odliczam ${czasCalkowity}s...`;
                 uruchomOdliczanieBramy(brama, docelowyKierunek);
 
             } catch (error) {
