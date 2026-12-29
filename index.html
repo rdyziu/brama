@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tesla Brama Dom v10</title>
+    <title>Tesla Brama Dom v11 (Home Assistant)</title>
 
     <style>
         body {
@@ -177,7 +177,7 @@
             opacity: 0.9;
         }
 
-        /* ================= KURTYNA GARAŻU (GÓRA / DÓŁ) ================= */
+        /* ================= KURTYNA GARAZU (GORA / DOL) ================= */
         .curtain-garage {
             position: absolute;
             top: 0;
@@ -219,7 +219,7 @@
             box-shadow: 0 6px 22px rgba(251, 191, 36, 0.45);
         }
 
-        /* ================= KURTYNY BRAMY WJAZDOWEJ (LEWE I PRAWE SKRZYDŁO) ================= */
+        /* ================= KURTYNY BRAMY WJAZDOWEJ (LEWE I PRAWE SKRZYDLO) ================= */
         .curtain-wing {
             position: absolute;
             top: 0;
@@ -356,7 +356,7 @@
 <body>
     <div id="status-box">Inicjalizacja...</div>
 
-    <!-- KARTA BRAMY GARAŻOWEJ (KURTYNA GÓRA / DÓŁ) -->
+    <!-- KARTA BRAMY GARAZOWEJ (KURTYNA GORA / DOL) -->
     <div class="gate-card">
         <div class="card-header">
             <div class="section-label">Brama garażowa</div>
@@ -376,7 +376,7 @@
         </div>
     </div>
 
-    <!-- KARTA BRAMY WJAZDOWEJ (DWIE KURTYNY SKRZYDŁOWE) -->
+    <!-- KARTA BRAMY WJAZDOWEJ (DWA SKRZYDLA LEWO / PRAWO) -->
     <div class="gate-card">
         <div class="card-header">
             <div class="section-label">Brama wjazdowa</div>
@@ -399,7 +399,7 @@
 
     <div id="log">Oczekiwanie na lokalizację GPS...</div>
 
-    <!-- MODAL POTWIERDZENIA OTWARCIA W DOMU (< 30m) -->
+    <!-- OKNO POTWIERDZENIA OTWARCIA GDY ODLEGLOSC < 30m -->
     <div id="confirm-overlay" class="confirm-overlay">
         <div class="confirm-box">
             <div class="confirm-title">⚠️ Jesteś w domu (&lt; 30 m)</div>
@@ -412,45 +412,44 @@
     </div>
 
     <script>
-        // ================= KONFIGURACJA =================
+        // ================= KONFIGURACJA HOME ASSISTANT =================
+//http://192.168.1.124/config/cloud/start
+        // Wklej tutaj swój adres HTTPS Home Assistanta (BEZ ukośnika na końcu!)
+        const HA_URL = "https://homeassistant.tail69fb08.ts.net";
 
+        // Twoje dokładne encje przycisków z KC868-A32:
+        const WYJSCIA_HA = {
+            garaz: "button.rozdzielnia_kc868_a32_sterownik_domu_brama_garazowa_impuls",
+            wjazdowa: "button.rozdzielnia_kc868_a32_sterownik_domu_brama_wjazdowa_impuls"
+        };
+
+        // Twoje pomocniki w Home Assistant:
+        const HA_ENCJE_META = {
+            strefaDom: "zone.home",
+            garazStan: "input_boolean.garaz_stan",
+            wjazdStan: "input_boolean.wjazd_stan",
+            garazCzas: "input_number.garaz",
+            wjazdCzas: "input_number.wjazd"
+        };
+
+        // Token HA pobierany z adresu po znaku # (np. mojlogin.github.io/brama#TWOJ_TOKEN_HA)
         const rawParam = window.location.hash.substring(1) ||
                          window.location.search.substring(1);
 
         const parts = decodeURIComponent(rawParam).split(';');
-
-        const TOKEN = (parts[0] || "")
-            .replace("FlespiToken ", "")
-            .trim();
-
-        // UID modułu KinCony używany w temacie MQTT.
-        const DEVICE_UID = "88F155A2CEA0";
-
-        // ID urządzenia w flespi, z którego pobierane są współrzędne domu oraz czasy bram.
-        const FLESPI_DEVICE_ID = 9628501;
+        const HA_TOKEN = (parts[0] || "").trim();
 
         const MAX_DISTANCE_METERS = 100;
         const HOME_CONFIRM_DISTANCE_METERS = 30;
-
-        // Czas (w sekundach) przed końcem otwierania, kiedy wysyłany jest impuls zatrzymujący bramę.
         const CZAS_ZATRZYMANIA_PRZED_KONCEM_S = 2;
+        const DODATKOWY_CZAS_ZAMYKANIA_WJAZDOWEJ_S = 5;
 
-        // Dodatkowy czas (w sekundach) blokady przycisku przy zamykaniu bramy wjazdowej (docisk do zapory).
-        const DODATKOWY_CZAS_ZAMYKANIA_WJAZDOWEJ_S = 10;
-
-        // Domyślne czasy ruchu bram (w sekundach), jeśli nie podano ich w metadata flespi.
         let CZASY_BRAM = {
-            garaz: 18,
-            wjazdowa: 22
+            garaz: 24,
+            wjazdowa: 26
         };
 
-        // Wyjścia modułu KC868-A32.
-        const WYJSCIA_KCS = {
-            garaz: "output31",
-            wjazdowa: "output30"
-        };
-
-        // ================================================
+        // ===============================================================
 
         const statusBox = document.getElementById("status-box");
         const logBox = document.getElementById("log");
@@ -489,10 +488,6 @@
         let isInZone = false;
         let currentDistanceMeters = null;
 
-        // Przechowuje pełny obiekt metadata pobrany z flespi, aby go nigdy nie nadpisać częściowo
-        let AKTUALNE_METADATA_FLESPI = {};
-
-        // Stan logiczny bram: "closed" | "opening" | "open" | "closing"
         const stanyBram = {
             garaz: "closed",
             wjazdowa: "closed"
@@ -508,7 +503,25 @@
             wjazdowa: "WJAZDOWĄ"
         };
 
-        // ================= OKNO POTWIERDZENIA OTWARCIA =================
+        async function haFetch(endpoint, method = "GET", body = null) {
+            const options = {
+                method,
+                headers: {
+                    "Authorization": `Bearer ${HA_TOKEN}`,
+                    "Content-Type": "application/json"
+                },
+                cache: "no-store"
+            };
+            if (body) {
+                options.body = JSON.stringify(body);
+            }
+            const response = await fetch(`${HA_URL}${endpoint}`, options);
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(`HTTP ${response.status}: ${errText}`);
+            }
+            return response.json();
+        }
 
         function potwierdzOtwarcieWDomu(brama) {
             return new Promise((resolve) => {
@@ -533,9 +546,7 @@
             });
         }
 
-        // ================= BEZPIECZNY ZAPIS METADATA WE FLESPI (Z ZACHOWANIEM WSZYSTKICH PÓL) =================
-
-        const STORAGE_KEY = `brama_stan_${FLESPI_DEVICE_ID}`;
+        const STORAGE_KEY = "brama_stan_ha_v11";
 
         function zapiszStanLokalnie() {
             const stanGaraz = (stanyBram.garaz === "open" || stanyBram.garaz === "opening") ? "open" : "closed";
@@ -562,63 +573,25 @@
             } catch (e) {}
         }
 
-        async function zapiszStanWFlespi() {
-            const stanGaraz = (stanyBram.garaz === "open" || stanyBram.garaz === "opening") ? "open" : "closed";
-            const stanWjazd = (stanyBram.wjazdowa === "open" || stanyBram.wjazdowa === "opening") ? "open" : "closed";
+        async function zapiszStanWHA() {
+            const garazOtwarta = (stanyBram.garaz === "open" || stanyBram.garaz === "opening");
+            const wjazdOtwarta = (stanyBram.wjazdowa === "open" || stanyBram.wjazdowa === "opening");
 
             zapiszStanLokalnie();
 
             try {
-                const baseUrl = ["https://flespi.io", "gw", "devices", FLESPI_DEVICE_ID].join("/");
-
-                // 1. Najpierw pobierz świeże metadata z serwera, aby mieć pewność, że nie skasujemy lat, lon, garaz, wjazd!
-                const getResp = await fetch(`${baseUrl}?fields=metadata`, {
-                    method: "GET",
-                    headers: { "Authorization": `FlespiToken ${TOKEN}` },
-                    cache: "no-store"
-                });
-
-                if (getResp.ok) {
-                    const getData = await getResp.json();
-                    const freshMeta = getData?.result?.[0]?.metadata;
-                    if (freshMeta && typeof freshMeta === "object") {
-                        AKTUALNE_METADATA_FLESPI = { ...freshMeta };
-                    }
-                }
-
-                // Zabezpieczenie: nigdy nie wysyłaj PUT, jeśli nie mamy w pamięci współrzędnych lat i lon
-                if (AKTUALNE_METADATA_FLESPI.lat === undefined || AKTUALNE_METADATA_FLESPI.lon === undefined) {
-                    throw new Error("Brak pobranych współrzędnych lat/lon w pamięci — przerwano zapis dla bezpieczeństwa.");
-                }
-
-                // 2. Połącz istniejące pola (lat, lon, garaz, wjazd...) z nowymi stanami bram
-                const scaloneMetadata = {
-                    ...AKTUALNE_METADATA_FLESPI,
-                    garaz_stan: stanGaraz,
-                    wjazd_stan: stanWjazd
-                };
-
-                const response = await fetch(baseUrl, {
-                    method: "PUT",
-                    headers: {
-                        "Authorization": `FlespiToken ${TOKEN}`,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        metadata: scaloneMetadata
+                await Promise.all([
+                    haFetch(`/api/services/input_boolean/${garazOtwarta ? "turn_on" : "turn_off"}`, "POST", {
+                        entity_id: HA_ENCJE_META.garazStan
+                    }),
+                    haFetch(`/api/services/input_boolean/${wjazdOtwarta ? "turn_on" : "turn_off"}`, "POST", {
+                        entity_id: HA_ENCJE_META.wjazdStan
                     })
-                });
-
-                if (!response.ok) {
-                    const errText = await response.text();
-                    throw new Error(`HTTP ${response.status}: ${errText}`);
-                }
-
-                AKTUALNE_METADATA_FLESPI = scaloneMetadata;
+                ]);
                 return true;
             } catch (err) {
-                console.warn("Błąd zapisu stanu w metadata flespi:", err);
-                logBox.innerText = `⚠️ Stan zapisany lokalnie (${err.message})`;
+                console.warn("Błąd zapisu stanu w HA:", err);
+                logBox.innerText = `⚠️ Stan zapisany lokalnie (błąd HA: ${err.message})`;
                 return false;
             }
         }
@@ -628,84 +601,58 @@
             stanyBram[brama] = (stanyBram[brama] === "closed") ? "open" : "closed";
             odswiezWidokBramy(brama);
             const opis = stanyBram[brama] === "open" ? "OTWARTA" : "ZAMKNIĘTA";
-            logBox.innerText = `🔄 Zmieniono stan (${brama}) na ${opis}. Zapisuję we flespi...`;
-            const ok = await zapiszStanWFlespi();
+            logBox.innerText = `🔄 Zmieniono stan (${brama}) na ${opis}. Zapisuję w HA...`;
+            const ok = await zapiszStanWHA();
             if (ok) {
-                logBox.innerText = `✅ Stan (${brama}: ${opis}) zapisany trwale we flespi!`;
+                logBox.innerText = `✅ Stan (${brama}: ${opis}) zapisany trwale w Home Assistant!`;
             }
         }
 
-        // ================= LOKALIZACJA I CZASY Z FLESPI =================
+        async function pobierzKonfiguracjeHA() {
+            const zoneData = await haFetch(`/api/states/${HA_ENCJE_META.strefaDom}`);
+            const lat = Number(zoneData?.attributes?.latitude);
+            const lon = Number(zoneData?.attributes?.longitude);
 
-        async function pobierzKonfiguracjeFlespi() {
-            const baseUrl = ["https://flespi.io", "gw", "devices", FLESPI_DEVICE_ID].join("/");
-            const response = await fetch(`${baseUrl}?fields=id,name,metadata`, {
-                method: "GET",
-                headers: {
-                    "Authorization": `FlespiToken ${TOKEN}`
-                },
-                cache: "no-store"
-            });
-
-            if (!response.ok) {
-                throw new Error(`Błąd flespi: HTTP ${response.status}`);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+                throw new Error("Brak współrzędnych w zone.home w Home Assistant.");
             }
 
-            const data = await response.json();
-            const metadata = data?.result?.[0]?.metadata;
+            const pobierzBezpiecznie = async (entityId) => {
+                try {
+                    return await haFetch(`/api/states/${entityId}`);
+                } catch (e) {
+                    return null;
+                }
+            };
 
-            if (!metadata || typeof metadata !== "object") {
-                throw new Error("Brak metadanych urządzenia.");
+            const [garazStanObj, wjazdStanObj, garazCzasObj, wjazdCzasObj] = await Promise.all([
+                pobierzBezpiecznie(HA_ENCJE_META.garazStan),
+                pobierzBezpiecznie(HA_ENCJE_META.wjazdStan),
+                pobierzBezpiecznie(HA_ENCJE_META.garazCzas),
+                pobierzBezpiecznie(HA_ENCJE_META.wjazdCzas)
+            ]);
+
+            if (garazStanObj?.state === "on" || garazStanObj?.state === "off") {
+                stanyBram.garaz = garazStanObj.state === "on" ? "open" : "closed";
+            }
+            if (wjazdStanObj?.state === "on" || wjazdStanObj?.state === "off") {
+                stanyBram.wjazdowa = wjazdStanObj.state === "on" ? "open" : "closed";
             }
 
-            // Zachowaj pełny obiekt metadata w pamięci
-            AKTUALNE_METADATA_FLESPI = { ...metadata };
-
-            const lat = Number(String(metadata.lat ?? "").replace(",", "."));
-            const lon = Number(String(metadata.lon ?? "").replace(",", "."));
-
-            if (
-                !Number.isFinite(lat) ||
-                !Number.isFinite(lon) ||
-                lat < -90 || lat > 90 ||
-                lon < -180 || lon > 180
-            ) {
-                throw new Error("Brak lub nieprawidłowe pola lat/lon w metadata we flespi — uzupełnij je w panelu flespi.");
+            const czasGaraz = parseFloat(garazCzasObj?.state);
+            if (Number.isFinite(czasGaraz) && czasGaraz > 0) {
+                CZASY_BRAM.garaz = czasGaraz;
             }
 
-            for (const [klucz, wartosc] of Object.entries(metadata)) {
-                const czystyKlucz = klucz.trim().toLowerCase();
-                const tekstWartosci = String(wartosc).trim().toLowerCase();
-
-                if (czystyKlucz === "garaz_stan" && (tekstWartosci === "open" || tekstWartosci === "closed")) {
-                    stanyBram.garaz = tekstWartosci;
-                    continue;
-                }
-                if (czystyKlucz === "wjazd_stan" && (tekstWartosci === "open" || tekstWartosci === "closed")) {
-                    stanyBram.wjazdowa = tekstWartosci;
-                    continue;
-                }
-
-                const liczba = parseFloat(tekstWartosci.replace(",", "."));
-                if (Number.isFinite(liczba) && liczba > 0) {
-                    if (czystyKlucz.includes("garaz")) {
-                        CZASY_BRAM.garaz = liczba;
-                    } else if (czystyKlucz.includes("wjazd")) {
-                        CZASY_BRAM.wjazdowa = liczba;
-                    }
-                }
+            const czasWjazd = parseFloat(wjazdCzasObj?.state);
+            if (Number.isFinite(czasWjazd) && czasWjazd > 0) {
+                CZASY_BRAM.wjazdowa = czasWjazd;
             }
 
             zapiszStanLokalnie();
 
-            return {
-                lat,
-                lon,
-                klucze: Object.keys(metadata).join(", ")
-            };
+            return { lat, lon };
         }
-
-        // ================= ODLEGŁOŚĆ GPS =================
 
         function obliczOdleglosc(a, b, c, d) {
             const R = 6371e3;
@@ -725,8 +672,6 @@
                 Math.sqrt(1 - x)
             );
         }
-
-        // ================= AKTUALIZACJA UI BRAM =================
 
         function odswiezWidokBramy(brama) {
             const stan = stanyBram[brama];
@@ -806,36 +751,19 @@
             odswiezWidokBramy("wjazdowa");
         }
 
+        async function wywolajPrzekaznikHA(encjaId) {
+            const domena = encjaId.split(".")[0];
+            const usluga = (domena === "button") ? "press" : "turn_on";
+            await haFetch(`/api/services/${domena}/${usluga}`, "POST", {
+                entity_id: encjaId
+            });
+        }
+
         async function wyslijImpulsZatrzymania(brama) {
-            const wyjscie = WYJSCIA_KCS[brama];
-            const bodyPayload = [
-                {
-                    topic: `KC868_A32/${DEVICE_UID}/SET`,
-                    payload: JSON.stringify({
-                        [wyjscie]: {
-                            value: true
-                        }
-                    })
-                }
-            ];
-
+            const encja = WYJSCIA_HA[brama];
             try {
-                const mqttUrl = ["https://flespi.io", "mqtt", "messages"].join("/");
-                const response = await fetch(mqttUrl, {
-                    method: "POST",
-                    headers: {
-                        "Authorization": `FlespiToken ${TOKEN}`,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(bodyPayload)
-                });
-
-                if (!response.ok) {
-                    const errText = await response.text();
-                    throw new Error(`HTTP ${response.status}: ${errText}`);
-                }
-
-                logBox.innerText = `⏹️ Wysłano impuls zatrzymania dla ${brama} (${wyjscie}) na ${CZAS_ZATRZYMANIA_PRZED_KONCEM_S}s przed końcem.`;
+                await wywolajPrzekaznikHA(encja);
+                logBox.innerText = `⏹️ Wysłano impuls zatrzymania dla ${brama} na ${CZAS_ZATRZYMANIA_PRZED_KONCEM_S}s przed końcem.`;
             } catch (error) {
                 console.error("Błąd wysyłania impulsu zatrzymania:", error);
                 logBox.innerText = `🔴 Błąd wysyłania impulsu zatrzymania (${brama}): ${error.message}`;
@@ -862,7 +790,7 @@
             stanyBram[brama] = kierunek;
             odswiezWidokBramy(brama);
 
-            zapiszStanWFlespi();
+            zapiszStanWHA();
 
             if (brama === "garaz") {
                 curtainGaraz.style.height = (kierunek === "opening") ? "100%" : "0%";
@@ -911,10 +839,10 @@
 
                     if (kierunek === "opening") {
                         stanyBram[brama] = "open";
-                        logBox.innerText = `🟠 Brama (${brama}) OTWARTA (zapisano we flespi).`;
+                        logBox.innerText = `🟠 Brama (${brama}) OTWARTA (zapisano w HA).`;
                     } else {
                         stanyBram[brama] = "closed";
-                        logBox.innerText = `🟢 Brama (${brama}) ZAMKNIĘTA (zapisano we flespi).`;
+                        logBox.innerText = `🟢 Brama (${brama}) ZAMKNIĘTA (zapisano w HA).`;
                     }
 
                     odswiezWidokBramy(brama);
@@ -963,8 +891,6 @@
             ustawWszystkiePrzyciski();
         }
 
-        // ================= WYSYŁANIE IMPULSU =================
-
         async function wyslij(brama) {
             if (!isInZone) {
                 logBox.innerText =
@@ -977,10 +903,9 @@
                 return;
             }
 
-            const wyjscie = WYJSCIA_KCS[brama];
+            const encja = WYJSCIA_HA[brama];
             const docelowyKierunek = (aktualnyStan === "closed") ? "opening" : "closing";
 
-            // Dodatkowe potwierdzenie tylko przy OTWIERANIU, gdy odległość < 30 m
             if (
                 docelowyKierunek === "opening" &&
                 Number.isFinite(currentDistanceMeters) &&
@@ -993,81 +918,54 @@
                 }
             }
 
-            const bodyPayload = [
-                {
-                    topic: `KC868_A32/${DEVICE_UID}/SET`,
-                    payload: JSON.stringify({
-                        [wyjscie]: {
-                            value: true
-                        }
-                    })
-                }
-            ];
-
             przyciski[brama].disabled = true;
-            logBox.innerText = `📤 Wysyłam impuls dla ${brama} (${wyjscie})...`;
+            logBox.innerText = `📤 Wysyłam impuls do HA dla ${brama}...`;
 
             try {
-                const mqttUrl = ["https://flespi.io", "mqtt", "messages"].join("/");
-                const response = await fetch(mqttUrl, {
-                    method: "POST",
-                    headers: {
-                        "Authorization": `FlespiToken ${TOKEN}`,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(bodyPayload)
-                });
-
-                if (!response.ok) {
-                    const errText = await response.text();
-                    throw new Error(`HTTP ${response.status}: ${errText}`);
-                }
+                await wywolajPrzekaznikHA(encja);
 
                 const czasCalkowity = CZASY_BRAM[brama] + (
                     (brama === "wjazdowa" && docelowyKierunek === "closing")
                         ? DODATKOWY_CZAS_ZAMYKANIA_WJAZDOWEJ_S
                         : 0
                 );
-                logBox.innerText = `✅ Impuls przyjęty! Odliczam ${czasCalkowity}s...`;
+                logBox.innerText = `✅ Impuls przyjęty przez HA! Odliczam ${czasCalkowity}s...`;
                 uruchomOdliczanieBramy(brama, docelowyKierunek);
 
             } catch (error) {
                 console.error("Błąd wysyłania:", error);
-                logBox.innerText = `🔴 Błąd wysyłania: ${error.message}`;
+                logBox.innerText = `🔴 Błąd wysyłania do HA: ${error.message}`;
                 odswiezWidokBramy(brama);
             }
         }
-
-        // ================= INICJALIZACJA =================
 
         async function inicjalizujStrone() {
             wczytajStanLokalny();
             ustawWszystkiePrzyciski();
 
-            if (!TOKEN) {
+            if (!HA_TOKEN) {
                 statusBox.innerText =
-                    "⚠️ Brak tokenu flespi w adresie strony.";
+                    "⚠️ Brak tokenu Home Assistant w adresie strony (dodaj #TWOJ_TOKEN po adresie).";
                 return;
             }
 
             statusBox.innerText =
-                "📡 Pobieranie lokalizacji, czasów i stanu bram z flespi...";
+                "📡 Łączenie z Home Assistant i pobieranie lokalizacji...";
 
             try {
-                const dane = await pobierzKonfiguracjeFlespi();
+                const dane = await pobierzKonfiguracjeHA();
                 ustawWszystkiePrzyciski();
 
                 HOME_LAT = dane.lat;
                 HOME_LON = dane.lon;
 
                 statusBox.innerText =
-                    `📍 Pobrano lokalizację: ` +
+                    `📍 Pobrano lokalizację z HA: ` +
                     `${HOME_LAT.toFixed(5)}, ${HOME_LON.toFixed(5)}. ` +
                     `Szukam sygnału GPS...`;
 
                 logBox.innerHTML =
-                    `⏱️ Czasy ruchu: <b>garaż ${CZASY_BRAM.garaz}s</b>, <b>wjazdowa ${CZASY_BRAM.wjazdowa}s</b>` +
-                    `<br><small style="color:#777">Pola w metadata: [${dane.klucze}]</small>`;
+                    `⏱️ Czasy ruchu z HA: <b>garaż ${CZASY_BRAM.garaz}s</b>, <b>wjazdowa ${CZASY_BRAM.wjazdowa}s</b>`;
 
                 if (!("geolocation" in navigator)) {
                     throw new Error(
@@ -1100,7 +998,7 @@
                 currentDistanceMeters = null;
 
                 statusBox.innerText =
-                    `🔴 Nie udało się zainicjalizować strony: ${error.message}`;
+                    `🔴 Nie udało się połączyć z Home Assistant: ${error.message}`;
 
                 ustawWszystkiePrzyciski();
             }
